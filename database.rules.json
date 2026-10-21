@@ -1,0 +1,19 @@
+{
+  "rules": {
+    "users": {
+      "$userId": {
+        ".read": true,
+        ".write": true,
+        "tasks": {
+          ".indexOn": ["createdAt", "bucket", "priority", "completed"]
+        },
+        "notes": {
+          ".indexOn": ["createdAt", "updatedAt", "pinned"]
+        },
+        "activity": {
+          ".indexOn": ["createdAt"]
+        }
+      }
+    }
+  }
+}
