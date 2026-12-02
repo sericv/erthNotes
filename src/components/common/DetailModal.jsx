@@ -10,26 +10,40 @@ import {
   Check,
   RotateCcw,
   AlertCircle,
-  CheckSquare
+  CheckSquare,
+  Layers,
+  User,
+  ArrowLeft,
 } from './Icons';
 import { useAthar } from '../../context/AtharContext';
 import TaskStickyNotes from '../tasks/TaskStickyNotes';
+import SubtasksSection from '../tasks/SubtasksSection';
 import ConvertToTaskModal from '../notes/ConvertToTaskModal';
 import { normalizeNoteColor, DEFAULT_NOTE_COLOR } from '../../data/noteColors';
+import {
+  isParentTask,
+  isSubtask,
+  getParentTask,
+  getSubtasksForParent,
+  canManuallyCompleteTask,
+} from '../../utils/taskHierarchy';
 
 export default function DetailModal() {
   const {
     modalState,
     closeModal,
     openModal,
+    openDetail,
     deleteTask,
     deleteNote,
     toggleTaskComplete,
+    canEditTask,
     tasks,
     notes,
     t,
     formatDate,
     dir,
+    isRTL,
   } = useAthar();
 
   const { detailItem } = modalState;
@@ -74,6 +88,12 @@ export default function DetailModal() {
   };
 
   const isDone = currentItem.completed || currentItem.status === 'completed';
+  const itemIsParent = isTask && isParentTask(currentItem);
+  const itemIsSubtask = isTask && isSubtask(currentItem);
+  const linkedParent = itemIsSubtask ? getParentTask(tasks, currentItem) : null;
+  const childSubtasks = itemIsParent ? getSubtasksForParent(tasks, currentItem.id) : [];
+  const manualCompleteCheck = isTask ? canManuallyCompleteTask(currentItem, tasks) : { allowed: true };
+  const canEdit = isTask ? canEditTask(currentItem) : true;
 
   return (
     <div
@@ -90,18 +110,30 @@ export default function DetailModal() {
 
       {/* Journal Sheet Container */}
       <div
-        className={`relative w-full max-w-2xl bg-canvas-elevated rounded-sheet border border-sand-200/90 shadow-editorial z-10 my-6 overflow-hidden animate-scale-in ${
+        className={`relative w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-canvas-elevated rounded-sheet border border-sand-200/90 shadow-editorial z-10 my-4 animate-scale-in ${
           isConvertOpen ? 'hidden pointer-events-none' : ''
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header bar */}
         <div className="px-6 sm:px-8 pt-6 pb-4 flex items-center justify-between border-b border-sand-100">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="w-2 h-2 rounded-full bg-accent" />
             <span className="text-xs tracking-wider uppercase text-brown-muted font-medium">
               {isTask ? t('detail.taskSheet') : t('detail.noteSheet')}
             </span>
+            {itemIsParent && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-accent-soft text-accent border border-accent/20">
+                <Layers className="w-3 h-3" />
+                <span>{t('tasks.subtasks.parentTaskLabel')}</span>
+              </span>
+            )}
+            {itemIsSubtask && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-sand-100 text-brown-deep border border-sand-200">
+                <Layers className="w-3 h-3 text-accent" />
+                <span>{t('tasks.subtasks.subtaskLabel')}</span>
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -133,6 +165,28 @@ export default function DetailModal() {
 
         {/* Content Area */}
         <div className="p-6 sm:p-8 space-y-6">
+          {/* Linked Parent Task Banner (when viewing a subtask) */}
+          {itemIsSubtask && linkedParent && (
+            <button
+              type="button"
+              onClick={() => openDetail(linkedParent, 'task')}
+              className="w-full flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-accent-soft/60 hover:bg-accent-soft border border-accent/20 text-xs transition-colors group"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Layers className="w-3.5 h-3.5 text-accent shrink-0" />
+                <span className="text-brown-muted shrink-0">
+                  {t('tasks.subtasks.linkedParent')}:
+                </span>
+                <span className="font-medium text-brown-deep truncate group-hover:text-accent transition-colors">
+                  {linkedParent.title}
+                </span>
+              </div>
+              <ArrowLeft
+                className={`w-3.5 h-3.5 text-accent shrink-0 ${isRTL ? '' : 'rotate-180'}`}
+              />
+            </button>
+          )}
+
           {/* 1. Task / Note Title */}
           <div>
             <h2 className="font-display font-medium text-xl sm:text-2xl text-brown-deep leading-relaxed">
@@ -189,6 +243,16 @@ export default function DetailModal() {
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sand-100 text-brown-muted">
                 <Tag className="w-3.5 h-3.5 text-sand-500" />
                 <span>{currentItem.category}</span>
+              </div>
+            )}
+
+            {/* Assignee */}
+            {isTask && currentItem.assignee && (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sand-100 text-brown-muted">
+                <User className="w-3.5 h-3.5 text-sand-500" />
+                <span>
+                  {t('tasks.subtasks.assignee')}: {currentItem.assignee}
+                </span>
               </div>
             )}
 
@@ -253,17 +317,34 @@ export default function DetailModal() {
             </div>
           )}
 
+          {/* Subtasks Section (only for Parent Tasks) */}
+          {itemIsParent && <SubtasksSection parentTask={currentItem} />}
+
           {/* 5 & 6. Task-specific Sticky Notes (only for tasks) */}
           {isTask && <TaskStickyNotes task={currentItem} />}
 
           {/* 7. Bottom Actions: Complete, Edit, Delete */}
-          <div className="pt-5 border-t border-sand-200/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="pt-5 border-t border-sand-200/70 space-y-3">
+            {isTask && !isDone && !manualCompleteCheck.allowed && (
+              <p className="text-[11px] text-brown-muted bg-sand-50 border border-sand-200/70 rounded-xl px-3 py-2 flex items-center gap-2">
+                <AlertCircle className="w-3.5 h-3.5 text-accent shrink-0" />
+                <span>{t('tasks.subtasks.autoCompletedHint')}</span>
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              {isTask && (
+              {isTask && canEdit && (
                 <button
                   type="button"
+                  disabled={!isDone && !manualCompleteCheck.allowed}
                   onClick={() => toggleTaskComplete(currentItem.id)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-all shadow-soft-sm ${
+                  title={
+                    !isDone && !manualCompleteCheck.allowed
+                      ? t('tasks.subtasks.cannotCompleteParentWithPending')
+                      : undefined
+                  }
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-all shadow-soft-sm disabled:opacity-45 disabled:cursor-not-allowed ${
                     isDone
                       ? 'bg-sand-200 text-brown-deep hover:bg-sand-300'
                       : 'bg-sage text-white hover:bg-sage/90'
@@ -324,9 +405,11 @@ export default function DetailModal() {
                   <span>{t('detail.deleteButton')}</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-1.5 animate-fade-in">
-                  <span className="text-[11px] text-brown-muted">
-                    {t('detail.confirmDeletePrompt')}
+                <div className="flex flex-wrap items-center gap-1.5 animate-fade-in">
+                  <span className="text-[11px] text-red-700 font-medium">
+                    {itemIsParent && childSubtasks.length > 0
+                      ? t('tasks.subtasks.deleteParentConfirm', { count: childSubtasks.length })
+                      : t('detail.confirmDeletePrompt')}
                   </span>
                   <button
                     type="button"
@@ -344,6 +427,7 @@ export default function DetailModal() {
                   </button>
                 </div>
               )}
+            </div>
             </div>
           </div>
         </div>

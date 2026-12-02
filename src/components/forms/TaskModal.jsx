@@ -1,8 +1,28 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Modal from '../common/Modal';
 import { useAthar } from '../../context/AtharContext';
-import { Calendar, Clock, Tag } from '../common/Icons';
+import {
+  Calendar,
+  Clock,
+  Layers,
+  CheckSquare,
+  Plus,
+  Trash2,
+  ChevronDown,
+  User,
+} from '../common/Icons';
 import ReminderPicker from '../common/ReminderPicker';
+import { isParentTask, isSubtask, getSubtasksForParent } from '../../utils/taskHierarchy';
+
+const EMPTY_SUBTASK_DRAFT = {
+  title: '',
+  description: '',
+  dueDate: '',
+  priority: 'medium',
+  status: 'todo',
+  assignee: '',
+  notes: '',
+};
 
 export default function TaskModal() {
   const {
@@ -10,6 +30,7 @@ export default function TaskModal() {
     closeModal,
     addTask,
     updateTask,
+    tasks,
     reminders,
     saveReminder,
     cancelReminder,
@@ -18,8 +39,11 @@ export default function TaskModal() {
   } = useAthar();
 
   const isOpen = modalState.type === 'task';
-  const editingTask = modalState.editingItem;
+  const modalItem = modalState.editingItem;
+  const isEditing = Boolean(modalItem && modalItem.id);
+  const editingTask = isEditing ? modalItem : null;
 
+  const [taskType, setTaskType] = useState('regular'); // 'regular' | 'parent'
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
   const [priority, setPriority] = useState('medium');
@@ -27,16 +51,35 @@ export default function TaskModal() {
   const [dueDate, setDueDate] = useState('');
   const [dueTime, setDueTime] = useState('');
   const [notes, setNotes] = useState('');
+  const [assignee, setAssignee] = useState('');
   const [reminderData, setReminderData] = useState(null);
   const [existingReminderId, setExistingReminderId] = useState(null);
 
+  // Inline sequential subtasks builder (when creating a new parent task)
+  const [initialSubtasks, setInitialSubtasks] = useState([]);
+  const [subDraft, setSubDraft] = useState(EMPTY_SUBTASK_DRAFT);
+  const [showSubDraftDetails, setShowSubDraftDetails] = useState(false);
+
+  const editingIsSubtask = useMemo(() => isSubtask(editingTask), [editingTask]);
+  const editingHasChildren = useMemo(() => {
+    if (!editingTask) return false;
+    return getSubtasksForParent(tasks, editingTask.id).length > 0;
+  }, [editingTask, tasks]);
+
   useEffect(() => {
+    if (!isOpen) return;
+
     if (editingTask) {
+      setTaskType(isParentTask(editingTask) ? 'parent' : 'regular');
       setTitle(editingTask.title || '');
       setCategory(editingTask.category || '');
       setPriority(editingTask.priority || 'medium');
       setBucket(editingTask.bucket || 'today');
-      setNotes(editingTask.notes || '');
+      setNotes(editingTask.notes || editingTask.description || '');
+      setAssignee(editingTask.assignee || '');
+      setInitialSubtasks([]);
+      setSubDraft(EMPTY_SUBTASK_DRAFT);
+      setShowSubDraftDetails(false);
 
       if (editingTask.dueDate) {
         const parts = editingTask.dueDate.split('T');
@@ -71,6 +114,7 @@ export default function TaskModal() {
         setReminderData(null);
       }
     } else {
+      setTaskType(modalItem?.taskType === 'parent' ? 'parent' : 'regular');
       setTitle('');
       setCategory('');
       setPriority('medium');
@@ -78,12 +122,34 @@ export default function TaskModal() {
       setDueDate(new Date().toISOString().split('T')[0]);
       setDueTime('18:00');
       setNotes('');
+      setAssignee('');
       setExistingReminderId(null);
       setReminderData(null);
+      setInitialSubtasks([]);
+      setSubDraft(EMPTY_SUBTASK_DRAFT);
+      setShowSubDraftDetails(false);
     }
-  }, [editingTask, isOpen, reminders]);
+  }, [editingTask, modalItem, isOpen, reminders]);
 
   if (!isOpen) return null;
+
+  const handleQueueSubtask = () => {
+    if (!subDraft.title.trim()) return;
+    setInitialSubtasks((prev) => [
+      ...prev,
+      {
+        ...subDraft,
+        tempId: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: subDraft.title.trim(),
+        dueDate: subDraft.dueDate ? `${subDraft.dueDate}T23:59:59` : null,
+      },
+    ]);
+    setSubDraft(EMPTY_SUBTASK_DRAFT);
+  };
+
+  const handleRemoveQueuedSubtask = (tempId) => {
+    setInitialSubtasks((prev) => prev.filter((item) => item.tempId !== tempId));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -92,6 +158,16 @@ export default function TaskModal() {
     let combinedDueDate = null;
     if (bucket !== 'someday' && dueDate) {
       combinedDueDate = dueTime ? `${dueDate}T${dueTime}:00` : `${dueDate}T23:59:59`;
+    }
+
+    // If user typed a subtask title in the draft box without clicking Add, include it automatically
+    const finalInitialSubtasks = [...initialSubtasks];
+    if (!editingTask && taskType === 'parent' && subDraft.title.trim()) {
+      finalInitialSubtasks.push({
+        ...subDraft,
+        title: subDraft.title.trim(),
+        dueDate: subDraft.dueDate ? `${subDraft.dueDate}T23:59:59` : null,
+      });
     }
 
     const payload = {
@@ -103,7 +179,14 @@ export default function TaskModal() {
       dueTime: dueTime || null,
       notes: notes.trim(),
       description: notes.trim(),
+      assignee: assignee.trim() || null,
       reminderAt: reminderData?.dueAt || null,
+      ...(!editingIsSubtask ? { taskType } : {}),
+      ...(!editingTask && modalItem?.status ? { status: modalItem.status } : {}),
+      ...(!editingTask && modalItem?.completed !== undefined ? { completed: modalItem.completed } : {}),
+      ...(!editingTask && taskType === 'parent' && finalInitialSubtasks.length > 0
+        ? { initialSubtasks: finalInitialSubtasks }
+        : {}),
     };
 
     let targetTaskId = editingTask ? editingTask.id : null;
@@ -143,6 +226,8 @@ export default function TaskModal() {
     closeModal();
   };
 
+  const canSwitchTaskType = !editingIsSubtask && !editingHasChildren;
+
   return (
     <Modal
       isOpen={isOpen}
@@ -151,6 +236,64 @@ export default function TaskModal() {
       subtitle={t('tasks.subtitle')}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Task Type Selector (Regular vs Parent) */}
+        {canSwitchTaskType && (
+          <div>
+            <label className="block text-xs font-medium text-brown-deep mb-1.5">
+              {t('tasks.modal.taskTypeLabel')}
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTaskType('regular')}
+                className={`p-2.5 rounded-xl border text-start transition-all flex items-start gap-2.5 ${
+                  taskType === 'regular'
+                    ? 'border-accent bg-accent-soft/70 text-brown-deep shadow-soft-sm'
+                    : 'border-sand-200 hover:border-sand-300 text-brown-muted'
+                }`}
+              >
+                <CheckSquare
+                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                    taskType === 'regular' ? 'text-accent' : 'text-sand-400'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <span className="block text-xs font-medium text-brown-deep">
+                    {t('tasks.modal.regularTask')}
+                  </span>
+                  <span className="block text-[10px] text-brown-muted font-light mt-0.5">
+                    {t('tasks.modal.regularTaskDesc')}
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTaskType('parent')}
+                className={`p-2.5 rounded-xl border text-start transition-all flex items-start gap-2.5 ${
+                  taskType === 'parent'
+                    ? 'border-accent bg-accent-soft/70 text-brown-deep shadow-soft-sm'
+                    : 'border-sand-200 hover:border-sand-300 text-brown-muted'
+                }`}
+              >
+                <Layers
+                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                    taskType === 'parent' ? 'text-accent' : 'text-sand-400'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <span className="block text-xs font-medium text-brown-deep">
+                    {t('tasks.modal.parentTask')}
+                  </span>
+                  <span className="block text-[10px] text-brown-muted font-light mt-0.5">
+                    {t('tasks.modal.parentTaskDesc')}
+                  </span>
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Title */}
         <div>
           <label className="block text-xs font-medium text-brown-deep mb-1.5">
@@ -266,19 +409,164 @@ export default function TaskModal() {
           </div>
         </div>
 
-        {/* Linked notes */}
+        {/* Optional Assignee */}
+        <div>
+          <label className="block text-xs font-medium text-brown-deep mb-1.5 flex items-center gap-1">
+            <User className="w-3.5 h-3.5 text-sand-500" />
+            <span>{t('tasks.modal.assigneeLabel')}</span>
+          </label>
+          <input
+            type="text"
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+            placeholder={t('tasks.modal.assigneePlaceholder')}
+            className="w-full px-3 py-2 rounded-xl border border-sand-200 bg-sand-50/50 text-brown-deep text-xs focus:outline-none focus:border-accent"
+          />
+        </div>
+
+        {/* Linked notes / description */}
         <div>
           <label className="block text-xs font-medium text-brown-deep mb-1.5">
             {t('tasks.modal.descLabel')}
           </label>
           <textarea
-            rows="3"
+            rows="2"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder={t('tasks.modal.descPlaceholder')}
             className="w-full px-3.5 py-2.5 rounded-xl border border-sand-200 bg-sand-50/50 text-brown-deep placeholder:text-sand-400 text-xs focus:outline-none focus:border-accent transition-colors resize-none"
           />
         </div>
+
+        {/* Initial Subtasks Builder (when creating a new Parent Task) */}
+        {!editingTask && taskType === 'parent' && (
+          <div className="p-3.5 rounded-2xl bg-sand-50/70 border border-sand-200/80 space-y-3 animate-fade-in">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-xs font-medium text-brown-deep flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-accent" />
+                  <span>{t('tasks.modal.initialSubtasksTitle')}</span>
+                  {initialSubtasks.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-accent-soft text-accent font-mono text-[10px]">
+                      {initialSubtasks.length}
+                    </span>
+                  )}
+                </h4>
+                <p className="text-[10px] text-brown-muted font-light mt-0.5">
+                  {t('tasks.modal.initialSubtasksHint')}
+                </p>
+              </div>
+            </div>
+
+            {/* Queued Subtasks List */}
+            {initialSubtasks.length > 0 && (
+              <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                {initialSubtasks.map((sub, idx) => (
+                  <div
+                    key={sub.tempId}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-canvas-elevated border border-sand-200/70 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[10px] font-mono text-sand-400">{idx + 1}.</span>
+                      <span className="text-brown-deep truncate">{sub.title}</span>
+                      {sub.assignee && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sand-100 text-brown-muted shrink-0">
+                          {sub.assignee}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveQueuedSubtask(sub.tempId)}
+                      className="p-1 text-sand-400 hover:text-red-600 rounded transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Quick Subtask Draft Input */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={subDraft.title}
+                  onChange={(e) => setSubDraft((d) => ({ ...d, title: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleQueueSubtask();
+                    }
+                  }}
+                  placeholder={t('tasks.subtasks.addQuickPlaceholder')}
+                  className="flex-1 px-3 py-1.5 rounded-xl border border-sand-200 bg-canvas-elevated text-brown-deep placeholder:text-sand-400 text-xs focus:outline-none focus:border-accent"
+                />
+                <button
+                  type="button"
+                  onClick={handleQueueSubtask}
+                  disabled={!subDraft.title.trim()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-accent-soft text-accent hover:bg-accent hover:text-white disabled:opacity-40 text-xs font-medium transition-colors shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t('common.add')}</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowSubDraftDetails((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline"
+              >
+                <span>
+                  {showSubDraftDetails
+                    ? t('tasks.subtasks.hideDetails')
+                    : t('tasks.subtasks.moreDetails')}
+                </span>
+                <ChevronDown
+                  className={`w-3 h-3 transition-transform ${showSubDraftDetails ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {showSubDraftDetails && (
+                <div className="pt-2 border-t border-sand-200/60 space-y-2 animate-fade-in">
+                  <input
+                    type="text"
+                    value={subDraft.description}
+                    onChange={(e) => setSubDraft((d) => ({ ...d, description: e.target.value }))}
+                    placeholder={t('tasks.modal.descPlaceholder')}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-sand-200 bg-canvas-elevated text-brown-deep text-xs focus:outline-none focus:border-accent"
+                  />
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <input
+                      type="date"
+                      value={subDraft.dueDate}
+                      onChange={(e) => setSubDraft((d) => ({ ...d, dueDate: e.target.value }))}
+                      className="px-2 py-1.5 rounded-lg border border-sand-200 bg-canvas-elevated text-brown-deep text-xs focus:outline-none focus:border-accent"
+                    />
+                    <select
+                      value={subDraft.priority}
+                      onChange={(e) => setSubDraft((d) => ({ ...d, priority: e.target.value }))}
+                      className="px-2 py-1.5 rounded-lg border border-sand-200 bg-canvas-elevated text-brown-deep text-xs focus:outline-none focus:border-accent"
+                    >
+                      <option value="low">{t('common.lowPriority')}</option>
+                      <option value="medium">{t('common.mediumPriority')}</option>
+                      <option value="high">{t('common.highPriority')}</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={subDraft.assignee}
+                      onChange={(e) => setSubDraft((d) => ({ ...d, assignee: e.target.value }))}
+                      placeholder={t('tasks.modal.assigneePlaceholder')}
+                      className="px-2 py-1.5 rounded-lg border border-sand-200 bg-canvas-elevated text-brown-deep text-xs focus:outline-none focus:border-accent col-span-2 sm:col-span-1"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Reminder Section */}
         <ReminderPicker value={reminderData} onChange={setReminderData} />

@@ -7,12 +7,24 @@ import {
   createTask as fbCreateTask,
   updateTask as fbUpdateTask,
   deleteTask as fbDeleteTask,
+  deleteTaskWithSubtasks as fbDeleteTaskWithSubtasks,
+  reorderSubtasks as fbReorderSubtasks,
   toggleTaskComplete as fbToggleTaskComplete,
   addTaskNote as fbAddTaskNote,
   updateTaskNote as fbUpdateTaskNote,
   deleteTaskNote as fbDeleteTaskNote,
   getTaskNotes
 } from '../services/taskService';
+import {
+  isParentTask,
+  isSubtask,
+  isTaskCompleted,
+  getSubtasksForParent,
+  canManuallyCompleteTask,
+  computeParentAutoStatus,
+  computeSeparatedTaskStats,
+  canUserEditTask,
+} from '../utils/taskHierarchy';
 import {
   listenToNotes,
   createNote as fbCreateNote,
@@ -85,6 +97,10 @@ export function AtharProvider({ children }) {
 
   // Real-time Data States
   const [tasks, setTasks] = useState([]);
+  const tasksRef = useRef([]);
+  useEffect(() => {
+    tasksRef.current = tasks;
+  }, [tasks]);
   const [notes, setNotes] = useState([]);
   const [activity, setActivity] = useState([]);
   const [reminders, setReminders] = useState([]);
@@ -493,12 +509,86 @@ export function AtharProvider({ children }) {
     }
   };
 
+  // Permission check helper (personal & shared workspace aware)
+  const canEditTask = (task) => canUserEditTask(task, userId);
+
+  // Reconcile a parent task's status automatically based on its subtasks
+  const reconcileParentStatus = async (parentId, nextTasksList) => {
+    if (!userId || !parentId) return;
+    const parentTask = nextTasksList.find((item) => item.id === parentId);
+    if (!parentTask || !isParentTask(parentTask)) return;
+
+    const subtasks = getSubtasksForParent(nextTasksList, parentId);
+    const now = new Date().toISOString();
+    const autoUpdate = computeParentAutoStatus(parentTask, subtasks, now);
+    if (!autoUpdate) return;
+
+    if (autoUpdate.completed) {
+      try {
+        confetti({
+          particleCount: 28,
+          spread: 45,
+          origin: { y: 0.8 },
+          colors: ['#A3684E', '#C7B5A0', '#6E8270', '#EAE4DC'],
+        });
+      } catch {}
+    }
+
+    setTasks((prev) => {
+      const updated = prev.map((item) =>
+        item.id === parentId ? { ...item, ...autoUpdate, updatedAt: now } : item
+      );
+      tasksRef.current = updated;
+      cacheTasksLocally(userId, updated);
+      return updated;
+    });
+
+    try {
+      await fbUpdateTask(userId, parentId, autoUpdate);
+    } catch (err) {
+      console.warn('Firebase parent auto-status sync failed, preserved locally:', err);
+    }
+  };
+
   // Task Operations (Optimistic UI + Firebase dispatch)
   const addTask = async (taskData) => {
     if (!userId) return null;
+    const currentTasks = tasksRef.current;
+
+    // Enforce 1-level hierarchy: cannot create a subtask inside another subtask
+    const resolvedParentId = taskData.parentId || null;
+    if (resolvedParentId) {
+      const parentTask = currentTasks.find((item) => item.id === resolvedParentId);
+      if (parentTask && isSubtask(parentTask)) {
+        showErrorToast(t('tasks.subtasks.noNestedSubtasks'));
+        return null;
+      }
+      if (parentTask && !canEditTask(parentTask)) {
+        showErrorToast(t('tasks.subtasks.noPermission'));
+        return null;
+      }
+    }
+
     const taskId = taskData.id || `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const now = new Date().toISOString();
-    const isCompleted = Boolean(taskData.completed);
+    const isCompleted = Boolean(taskData.completed || taskData.status === 'completed');
+    const resolvedStatus = isCompleted
+      ? 'completed'
+      : taskData.status === 'in_progress'
+      ? 'in_progress'
+      : taskData.status === 'todo'
+      ? 'todo'
+      : 'pending';
+
+    const resolvedTaskType = resolvedParentId
+      ? 'subtask'
+      : taskData.taskType === 'parent'
+      ? 'parent'
+      : 'regular';
+
+    const existingSiblingCount = resolvedParentId
+      ? getSubtasksForParent(currentTasks, resolvedParentId).length
+      : 0;
 
     const newTask = {
       id: taskId,
@@ -513,26 +603,86 @@ export function AtharProvider({ children }) {
       category: taskData.category || 'عام',
       bucket: taskData.bucket || 'today',
       completed: isCompleted,
-      status: isCompleted ? 'completed' : 'pending',
+      status: resolvedStatus,
       completedAt: isCompleted ? (taskData.completedAt || now) : null,
       sourceNoteId: taskData.sourceNoteId || null,
       sourceNoteTitle: taskData.sourceNoteTitle || null,
+      taskType: resolvedTaskType,
+      parentId: resolvedParentId,
+      order: typeof taskData.order === 'number' ? taskData.order : existingSiblingCount,
+      assignee: taskData.assignee || null,
+      ...(taskData.workspaceId ? { workspaceId: taskData.workspaceId } : {}),
+      ...(taskData.ownerId ? { ownerId: taskData.ownerId } : {}),
     };
 
+    // Build initial subtasks if creating a parent task with inline subtasks
+    const initialSubtasksList =
+      resolvedTaskType === 'parent' && Array.isArray(taskData.initialSubtasks)
+        ? taskData.initialSubtasks
+            .filter((s) => s && s.title && s.title.trim())
+            .map((s, idx) => {
+              const subId = `task_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+              const subCompleted = Boolean(s.completed || s.status === 'completed');
+              const subStatus = subCompleted
+                ? 'completed'
+                : s.status === 'in_progress'
+                ? 'in_progress'
+                : 'todo';
+              return {
+                id: subId,
+                title: s.title.trim(),
+                description: (s.description || s.notes || '').trim(),
+                notes: (s.notes || s.description || '').trim(),
+                createdAt: now,
+                updatedAt: now,
+                dueDate: s.dueDate || null,
+                dueTime: s.dueTime || null,
+                priority: s.priority || 'medium',
+                category: s.category || newTask.category,
+                bucket: s.dueDate ? 'today' : 'someday',
+                completed: subCompleted,
+                status: subStatus,
+                completedAt: subCompleted ? now : null,
+                sourceNoteId: null,
+                sourceNoteTitle: null,
+                taskType: 'subtask',
+                parentId: taskId,
+                order: idx,
+                assignee: s.assignee || null,
+                ...(newTask.workspaceId ? { workspaceId: newTask.workspaceId } : {}),
+              };
+            })
+        : [];
+
+    // Recompute parent initial status if initial subtasks were provided
+    let finalParentTask = newTask;
+    if (initialSubtasksList.length > 0) {
+      const autoStatus = computeParentAutoStatus(newTask, initialSubtasksList, now);
+      if (autoStatus) {
+        finalParentTask = { ...newTask, ...autoStatus };
+      }
+    }
+
+    const itemsToAdd = [finalParentTask, ...initialSubtasksList];
+    const nextTasksList = [...itemsToAdd, ...currentTasks];
+
     // Save locally first
-    setTasks((prev) => {
-      const updated = [newTask, ...prev];
-      cacheTasksLocally(userId, updated);
-      return updated;
+    setTasks(() => {
+      tasksRef.current = nextTasksList;
+      cacheTasksLocally(userId, nextTasksList);
+      return nextTasksList;
     });
 
     // Sync with Firebase
     try {
-      await fbCreateTask(userId, newTask);
+      await fbCreateTask(userId, finalParentTask);
+      for (const sub of initialSubtasksList) {
+        await fbCreateTask(userId, sub);
+      }
       await fbLogActivity(userId, {
-        type: isCompleted ? 'task_completed' : 'task_created',
-        title: isCompleted ? 'إنجاز مهمة' : 'إنشاء مهمة',
-        description: newTask.title,
+        type: finalParentTask.completed ? 'task_completed' : 'task_created',
+        title: finalParentTask.completed ? 'إنجاز مهمة' : 'إنشاء مهمة',
+        description: finalParentTask.title,
       });
       setHasPermissionError(false);
     } catch (error) {
@@ -541,7 +691,12 @@ export function AtharProvider({ children }) {
       showErrorToast('تم حفظ المهمة في جهازك، وستتم مزامنتها تلقائيًا.');
     }
 
-    return newTask;
+    // If a subtask was added to an existing parent, reconcile parent status
+    if (resolvedParentId) {
+      await reconcileParentStatus(resolvedParentId, nextTasksList);
+    }
+
+    return finalParentTask;
   };
 
   // Convert an existing note into a task (pending or completed) without altering or deleting the note
@@ -610,13 +765,35 @@ export function AtharProvider({ children }) {
   };
 
   const updateTask = async (id, taskData) => {
-    if (!userId) return;
-    const now = new Date().toISOString();
+    if (!userId) return { blocked: true };
+    const currentTasks = tasksRef.current;
+    const existingTask = currentTasks.find((item) => item.id === id);
 
-    setTasks((prev) => {
-      const updated = prev.map((t) => (t.id === id ? { ...t, ...taskData, updatedAt: now } : t));
-      cacheTasksLocally(userId, updated);
-      return updated;
+    if (existingTask && !canEditTask(existingTask)) {
+      showErrorToast(t('tasks.subtasks.noPermission'));
+      return { blocked: true };
+    }
+
+    // Prevent manually completing a parent task if any subtask is incomplete
+    const attemptingComplete =
+      taskData.completed === true || taskData.status === 'completed';
+    if (existingTask && attemptingComplete) {
+      const check = canManuallyCompleteTask(existingTask, currentTasks);
+      if (!check.allowed) {
+        showErrorToast(t('tasks.subtasks.cannotCompleteParentWithPending'));
+        return { blocked: true, reason: check.reason };
+      }
+    }
+
+    const now = new Date().toISOString();
+    const nextTasksList = currentTasks.map((item) =>
+      item.id === id ? { ...item, ...taskData, updatedAt: now } : item
+    );
+
+    setTasks(() => {
+      tasksRef.current = nextTasksList;
+      cacheTasksLocally(userId, nextTasksList);
+      return nextTasksList;
     });
 
     try {
@@ -624,7 +801,7 @@ export function AtharProvider({ children }) {
       await fbLogActivity(userId, {
         type: 'task_updated',
         title: 'تعديل مهمة',
-        description: taskData.title || 'تم تحديث المهمة',
+        description: taskData.title || existingTask?.title || 'تم تحديث المهمة',
       });
       setHasPermissionError(false);
     } catch (error) {
@@ -632,20 +809,50 @@ export function AtharProvider({ children }) {
       setHasPermissionError(true);
       showErrorToast();
     }
+
+    // If a subtask's completion/status changed, reconcile parent task automatically
+    if (
+      existingTask &&
+      existingTask.parentId &&
+      (taskData.status !== undefined || taskData.completed !== undefined)
+    ) {
+      await reconcileParentStatus(existingTask.parentId, nextTasksList);
+    }
+
+    return { blocked: false };
   };
 
   const deleteTask = async (id) => {
     if (!userId) return;
-    const taskToDelete = tasks.find((t) => t.id === id);
+    const currentTasks = tasksRef.current;
+    const taskToDelete = currentTasks.find((item) => item.id === id);
+    if (taskToDelete && !canEditTask(taskToDelete)) {
+      showErrorToast(t('tasks.subtasks.noPermission'));
+      return;
+    }
 
-    setTasks((prev) => {
-      const updated = prev.filter((t) => t.id !== id);
-      cacheTasksLocally(userId, updated);
-      return updated;
+    // If deleting a parent task, cascade-delete all its subtasks too
+    const childSubtasks =
+      taskToDelete && isParentTask(taskToDelete)
+        ? getSubtasksForParent(currentTasks, id)
+        : [];
+    const childIds = childSubtasks.map((s) => s.id);
+    const idsToRemove = new Set([id, ...childIds]);
+
+    const nextTasksList = currentTasks.filter((item) => !idsToRemove.has(item.id));
+
+    setTasks(() => {
+      tasksRef.current = nextTasksList;
+      cacheTasksLocally(userId, nextTasksList);
+      return nextTasksList;
     });
 
     try {
-      await fbDeleteTask(userId, id);
+      if (childIds.length > 0) {
+        await fbDeleteTaskWithSubtasks(userId, id, childIds);
+      } else {
+        await fbDeleteTask(userId, id);
+      }
       await fbLogActivity(userId, {
         type: 'task_deleted',
         title: 'حذف مهمة',
@@ -655,16 +862,38 @@ export function AtharProvider({ children }) {
     } catch (error) {
       console.warn('Firebase delete failed, deleted locally:', error);
     }
+
+    // If a subtask was deleted, recalculate its parent's status & progress
+    if (taskToDelete && taskToDelete.parentId) {
+      await reconcileParentStatus(taskToDelete.parentId, nextTasksList);
+    }
   };
 
   const toggleTaskComplete = async (id) => {
-    if (!userId) return;
-    const task = tasks.find((t) => t.id === id);
-    if (!task) return;
-    const willBeCompleted = !task.completed && task.status !== 'completed';
+    if (!userId) return { blocked: true };
+    const currentTasks = tasksRef.current;
+    const task = currentTasks.find((item) => item.id === id);
+    if (!task) return { blocked: true };
+
+    if (!canEditTask(task)) {
+      showErrorToast(t('tasks.subtasks.noPermission'));
+      return { blocked: true };
+    }
+
+    const willBeCompleted = !isTaskCompleted(task);
+
+    // Block manually completing a parent task with incomplete subtasks
+    if (willBeCompleted) {
+      const check = canManuallyCompleteTask(task, currentTasks);
+      if (!check.allowed) {
+        showErrorToast(t('tasks.subtasks.cannotCompleteParentWithPending'));
+        return { blocked: true, reason: check.reason };
+      }
+    }
+
     const now = new Date().toISOString();
 
-    if (willBeCompleted) {
+    if (willBeCompleted && !isSubtask(task)) {
       try {
         confetti({
           particleCount: 28,
@@ -675,29 +904,64 @@ export function AtharProvider({ children }) {
       } catch {}
     }
 
-    setTasks((prev) => {
-      const updated = prev.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              completed: willBeCompleted,
-              status: willBeCompleted ? 'completed' : 'pending',
-              completedAt: willBeCompleted ? now : null,
-              updatedAt: now,
-            }
-          : t
-      );
-      cacheTasksLocally(userId, updated);
-      return updated;
+    const nextStatus = willBeCompleted ? 'completed' : 'todo';
+    const nextTasksList = currentTasks.map((item) =>
+      item.id === id
+        ? {
+            ...item,
+            completed: willBeCompleted,
+            status: nextStatus,
+            completedAt: willBeCompleted ? now : null,
+            updatedAt: now,
+          }
+        : item
+    );
+
+    setTasks(() => {
+      tasksRef.current = nextTasksList;
+      cacheTasksLocally(userId, nextTasksList);
+      return nextTasksList;
     });
 
     try {
-      await fbToggleTaskComplete(userId, id, task.completed || task.status === 'completed');
+      await fbToggleTaskComplete(userId, id, isTaskCompleted(task));
       setHasPermissionError(false);
     } catch (error) {
       console.warn('Firebase toggle failed, updated locally:', error);
       setHasPermissionError(true);
       showErrorToast();
+    }
+
+    // Automatically reconcile parent task status when toggling a subtask
+    if (task.parentId) {
+      await reconcileParentStatus(task.parentId, nextTasksList);
+    }
+
+    return { blocked: false, completed: willBeCompleted };
+  };
+
+  const reorderSubtasks = async (parentId, orderedSubtaskIds) => {
+    if (!userId || !parentId || !Array.isArray(orderedSubtaskIds) || orderedSubtaskIds.length === 0) {
+      return;
+    }
+    const now = new Date().toISOString();
+    const orderMap = new Map(orderedSubtaskIds.map((sid, idx) => [sid, idx]));
+
+    setTasks((prev) => {
+      const updated = prev.map((item) =>
+        orderMap.has(item.id)
+          ? { ...item, order: orderMap.get(item.id), updatedAt: now }
+          : item
+      );
+      tasksRef.current = updated;
+      cacheTasksLocally(userId, updated);
+      return updated;
+    });
+
+    try {
+      await fbReorderSubtasks(userId, orderedSubtaskIds);
+    } catch (err) {
+      console.warn('Firebase reorderSubtasks failed, preserved locally:', err);
     }
   };
 
@@ -936,12 +1200,14 @@ export function AtharProvider({ children }) {
     });
   };
 
-  // Computed Real-time Stats
-  const completedTasksCount = tasks.filter((t) => t.completed || t.status === 'completed').length;
-  const pendingTasksCount = tasks.filter((t) => !t.completed && t.status !== 'completed').length;
+  // Computed Real-time Stats (top-level tasks separated from subtasks to avoid double-counting)
+  const separatedStats = computeSeparatedTaskStats(tasks);
+  const completedTasksCount = separatedStats.completedTopLevel;
+  const pendingTasksCount = separatedStats.pendingTopLevel;
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const todayTasks = tasks.filter((t) => {
+    if (isSubtask(t)) return false;
     if (t.bucket === 'today') return true;
     if (t.dueDate) {
       return t.dueDate.startsWith(todayStr);
@@ -1088,6 +1354,9 @@ export function AtharProvider({ children }) {
         updateTask,
         deleteTask,
         toggleTaskComplete,
+        reorderSubtasks,
+        canEditTask,
+        showErrorToast,
         // Task Sticky Notes operations
         addTaskNote,
         updateTaskNote,
@@ -1108,6 +1377,11 @@ export function AtharProvider({ children }) {
           todayCompleted: todayCompletedCount,
           totalNotes: notes.length,
           activeDaysCount,
+          totalParents: separatedStats.totalParents,
+          completedParents: separatedStats.completedParents,
+          subtasksTotal: separatedStats.totalSubtasks,
+          subtasksCompleted: separatedStats.completedSubtasks,
+          subtasksPending: separatedStats.pendingSubtasks,
         },
         currentQuote,
         // Reminders & Push Notifications

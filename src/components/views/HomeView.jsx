@@ -14,6 +14,7 @@ import {
 import { useAthar } from '../../context/AtharContext';
 import { TaskListSkeleton, NotesGridSkeleton } from '../common/LoadingSkeleton';
 import { getNoteColorMeta } from '../../data/noteColors';
+import { isSubtask } from '../../utils/taskHierarchy';
 
 export default function HomeView() {
   const {
@@ -49,8 +50,10 @@ export default function HomeView() {
     year: 'numeric',
   });
 
-  // Filter ONLY uncompleted / pending tasks (Completed tasks are NEVER shown on Home)
-  const pendingTasks = tasks.filter((t) => !t.completed && t.status !== 'completed');
+  // Filter ONLY uncompleted / pending top-level tasks (avoid double-counting subtasks on Home)
+  const pendingTasks = tasks.filter(
+    (t) => !isSubtask(t) && !t.completed && t.status !== 'completed'
+  );
 
   const isOverdue = (task) => {
     if (!task.dueDate) return false;

@@ -84,6 +84,14 @@ export default function InsightsView() {
           <span className="text-[10px] text-brown-muted block mt-1">
             {t('insights.completedSubtitle')}
           </span>
+          {stats.subtasksTotal > 0 && (
+            <span className="text-[10px] text-accent block mt-0.5">
+              {t('tasks.subtasks.subtasksMetric', {
+                completed: stats.subtasksCompleted,
+                total: stats.subtasksTotal,
+              })}
+            </span>
+          )}
         </div>
 
         {/* Written Notes */}

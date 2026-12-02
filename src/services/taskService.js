@@ -38,7 +38,21 @@ export async function createTask(userId, taskData) {
   const taskId = taskData.id || `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const now = new Date().toISOString();
 
-  const isCompleted = Boolean(taskData.completed);
+  const isCompleted = Boolean(taskData.completed || taskData.status === 'completed');
+  const resolvedStatus = isCompleted
+    ? 'completed'
+    : taskData.status === 'in_progress'
+    ? 'in_progress'
+    : taskData.status === 'todo'
+    ? 'todo'
+    : 'pending';
+
+  const resolvedParentId = taskData.parentId || null;
+  const resolvedTaskType = resolvedParentId
+    ? 'subtask'
+    : taskData.taskType === 'parent'
+    ? 'parent'
+    : 'regular';
 
   const payload = {
     id: taskId,
@@ -53,10 +67,16 @@ export async function createTask(userId, taskData) {
     category: taskData.category || 'عام',
     bucket: taskData.bucket || 'today',
     completed: isCompleted,
-    status: isCompleted ? 'completed' : 'pending',
+    status: resolvedStatus,
     completedAt: isCompleted ? (taskData.completedAt || now) : null,
     sourceNoteId: taskData.sourceNoteId || null,
     sourceNoteTitle: taskData.sourceNoteTitle || null,
+    taskType: resolvedTaskType,
+    parentId: resolvedParentId,
+    order: typeof taskData.order === 'number' ? taskData.order : 0,
+    assignee: taskData.assignee || null,
+    ...(taskData.workspaceId ? { workspaceId: taskData.workspaceId } : {}),
+    ...(taskData.ownerId ? { ownerId: taskData.ownerId } : {}),
   };
 
   const taskRef = ref(database, `users/${userId}/tasks/${taskId}`);
@@ -110,6 +130,39 @@ export async function deleteTask(userId, taskId) {
   const taskRef = ref(database, `users/${userId}/tasks/${taskId}`);
   await remove(taskRef);
   cancelRemindersForTarget(userId, taskId).catch(() => null);
+}
+
+/**
+ * Atomically delete a parent task together with all its subtasks from Firebase
+ */
+export async function deleteTaskWithSubtasks(userId, taskId, subtaskIds = []) {
+  const tasksRef = ref(database, `users/${userId}/tasks`);
+  const multiUpdate = { [taskId]: null };
+  subtaskIds.forEach((sid) => {
+    if (sid) multiUpdate[sid] = null;
+  });
+  await update(tasksRef, multiUpdate);
+  cancelRemindersForTarget(userId, taskId).catch(() => null);
+  subtaskIds.forEach((sid) => {
+    if (sid) cancelRemindersForTarget(userId, sid).catch(() => null);
+  });
+}
+
+/**
+ * Batch-update subtask order values in Firebase
+ */
+export async function reorderSubtasks(userId, orderedSubtaskIds = []) {
+  if (!orderedSubtaskIds.length) return;
+  const now = new Date().toISOString();
+  const tasksRef = ref(database, `users/${userId}/tasks`);
+  const multiUpdate = {};
+  orderedSubtaskIds.forEach((sid, index) => {
+    if (sid) {
+      multiUpdate[`${sid}/order`] = index;
+      multiUpdate[`${sid}/updatedAt`] = now;
+    }
+  });
+  await update(tasksRef, multiUpdate);
 }
 
 /**

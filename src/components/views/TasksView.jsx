@@ -19,19 +19,34 @@ import {
   Tag,
   Circle,
   GripVertical,
-  Layers
+  Layers,
+  User,
+  ListTodo,
+  ArrowLeft,
 } from '../common/Icons';
 import { useAthar } from '../../context/AtharContext';
 import { TaskListSkeleton } from '../common/LoadingSkeleton';
 import WeeklyReportModal from '../forms/WeeklyReportModal';
+import {
+  isParentTask,
+  isSubtask,
+  isTaskCompleted,
+  getSubtasksForParent,
+  getParentTask,
+  getParentProgress,
+  canManuallyCompleteTask,
+  computeSeparatedTaskStats,
+} from '../../utils/taskHierarchy';
 
 export default function TasksView() {
   const {
     tasks,
     updateTask,
+    toggleTaskComplete,
     openModal,
     openDetail,
     deleteTask,
+    showErrorToast,
     isLoading,
     getTaskNotes,
     t,
@@ -90,6 +105,7 @@ export default function TasksView() {
   );
 
   // Search and Filter states
+  const [viewMode, setViewMode] = useState('all'); // 'all' | 'parents' | 'subtasks'
   const [searchQuery, setSearchQuery] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('all'); // 'all' | 'high' | 'medium' | 'low'
   const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'tomorrow' | 'week' | 'upcoming' | 'overdue' | 'nodate'
@@ -198,20 +214,53 @@ export default function TasksView() {
     return Array.from(set);
   }, [tasks]);
 
-  // Filter & Sort tasks
+  // Helper: check if a single task matches search query
+  const taskMatchesQuery = (task, q) => {
+    const matchesTitle = task.title && task.title.toLowerCase().includes(q);
+    const matchesNotes =
+      (task.notes && task.notes.toLowerCase().includes(q)) ||
+      (task.description && task.description.toLowerCase().includes(q));
+    const matchesCategory = task.category && task.category.toLowerCase().includes(q);
+    const matchesAssignee = task.assignee && task.assignee.toLowerCase().includes(q);
+    return Boolean(matchesTitle || matchesNotes || matchesCategory || matchesAssignee);
+  };
+
+  // Map of parentId -> count of subtasks matching current search query
+  const matchingSubtasksByParent = useMemo(() => {
+    const map = {};
+    if (!searchQuery.trim()) return map;
+    const q = searchQuery.trim().toLowerCase();
+    tasks.forEach((task) => {
+      if (isSubtask(task) && task.parentId && taskMatchesQuery(task, q)) {
+        map[task.parentId] = (map[task.parentId] || 0) + 1;
+      }
+    });
+    return map;
+  }, [tasks, searchQuery]);
+
+  // Filter & Sort tasks according to viewMode ('all' | 'parents' | 'subtasks')
   const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return tasks
       .filter((task) => {
-        // 1. Search Query (Title, Notes/Description, Category)
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
-          const matchesTitle = task.title && task.title.toLowerCase().includes(q);
-          const matchesNotes =
-            (task.notes && task.notes.toLowerCase().includes(q)) ||
-            (task.description && task.description.toLowerCase().includes(q));
-          const matchesCategory = task.category && task.category.toLowerCase().includes(q);
+        // 0. View Mode Scope (never duplicate subtasks inside 'all' or 'parents')
+        if (viewMode === 'all' && isSubtask(task)) return false;
+        if (viewMode === 'parents' && !isParentTask(task)) return false;
+        if (viewMode === 'subtasks' && !isSubtask(task)) return false;
 
-          if (!matchesTitle && !matchesNotes && !matchesCategory) return false;
+        // 1. Search Query (Title, Notes/Description, Category, Assignee, or matching child subtasks)
+        if (q) {
+          const directMatch = taskMatchesQuery(task, q);
+          const parentMatchForSub =
+            viewMode === 'subtasks' &&
+            task.parentId &&
+            taskMatchesQuery(getParentTask(tasks, task) || {}, q);
+          const childMatchForParent =
+            viewMode !== 'subtasks' &&
+            isParentTask(task) &&
+            Boolean(matchingSubtasksByParent[task.id]);
+
+          if (!directMatch && !parentMatchForSub && !childMatchForParent) return false;
         }
 
         // 2. Priority Filter
@@ -273,7 +322,18 @@ export default function TasksView() {
 
         return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
       });
-  }, [tasks, searchQuery, priorityFilter, categoryFilter, dateFilter, sortBy, todayStr, tomorrowStr]);
+  }, [
+    tasks,
+    viewMode,
+    searchQuery,
+    matchingSubtasksByParent,
+    priorityFilter,
+    categoryFilter,
+    dateFilter,
+    sortBy,
+    todayStr,
+    tomorrowStr,
+  ]);
 
   // Group filtered tasks into the 3 Kanban columns
   const columnTasks = useMemo(() => {
@@ -295,24 +355,29 @@ export default function TasksView() {
     return map;
   }, [filteredTasks]);
 
-  // Overall metric counts computed directly from real tasks
+  // Overall metric counts computed from top-level tasks only (no double-counting subtasks)
   const counts = useMemo(() => {
+    const separated = computeSeparatedTaskStats(tasks);
     let todo = 0;
     let inProgress = 0;
     let completed = 0;
 
-    tasks.forEach((t) => {
-      const col = getTaskColumnId(t);
+    tasks.forEach((item) => {
+      if (isSubtask(item)) return;
+      const col = getTaskColumnId(item);
       if (col === 'completed') completed++;
       else if (col === 'in_progress') inProgress++;
       else todo++;
     });
 
     return {
-      total: tasks.length,
+      total: separated.totalTopLevel,
       todo,
       inProgress,
       completed,
+      parents: separated.totalParents,
+      subtasks: separated.totalSubtasks,
+      subtasksCompleted: separated.completedSubtasks,
     };
   }, [tasks]);
 
@@ -327,6 +392,12 @@ export default function TasksView() {
     const nowIso = new Date().toISOString();
 
     if (targetColumnId === 'completed') {
+      const check = canManuallyCompleteTask(task, tasks);
+      if (!check.allowed) {
+        showErrorToast(t('tasks.subtasks.cannotCompleteParentWithPending'));
+        return;
+      }
+
       try {
         confetti({
           particleCount: 28,
@@ -467,6 +538,9 @@ export default function TasksView() {
     const isDragging = draggedTaskId === task.id;
     const currentColumnId = getTaskColumnId(task);
     const isMenuOpen = activeMenuTaskId === task.id;
+    const parentFlag = isParentTask(task);
+    const parentProgress = parentFlag ? getParentProgress(tasks, task.id) : null;
+    const matchedSubCount = parentFlag ? matchingSubtasksByParent[task.id] || 0 : 0;
 
     return (
       <div
@@ -569,6 +643,14 @@ export default function TasksView() {
               )}
             </div>
 
+            {/* Parent Task Indicator Pill */}
+            {parentFlag && (
+              <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-accent-soft text-accent font-medium border border-accent/20">
+                <Layers className="w-2.5 h-2.5" />
+                <span>{t('tasks.subtasks.parentTaskLabel')}</span>
+              </span>
+            )}
+
             {/* Priority Tag */}
             <span className={`text-[10px] px-2 py-0.5 rounded-full ${priorityInfo.color}`}>
               {priorityInfo.text}
@@ -599,7 +681,11 @@ export default function TasksView() {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                if (confirm(t('tasks.deleteConfirm'))) {
+                const confirmMsg =
+                  parentFlag && parentProgress?.hasSubtasks
+                    ? t('tasks.subtasks.deleteParentConfirm', { count: parentProgress.total })
+                    : t('tasks.deleteConfirm');
+                if (confirm(confirmMsg)) {
                   deleteTask(task.id);
                 }
               }}
@@ -625,6 +711,42 @@ export default function TasksView() {
           <p className="mt-1.5 text-[11px] text-brown-muted font-light line-clamp-2 leading-relaxed bg-sand-50/70 p-2 rounded-lg border border-sand-100/70">
             {task.notes || task.description}
           </p>
+        )}
+
+        {/* Parent Task Compact Progress Indicator (only when subtasks exist) */}
+        {parentFlag && parentProgress?.hasSubtasks && (
+          <div className="mt-2.5 p-2 rounded-xl bg-sand-50/80 border border-sand-200/60 space-y-1.5">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-brown-muted font-medium flex items-center gap-1">
+                <ListTodo className="w-3 h-3 text-accent" />
+                <span>
+                  {t('tasks.subtasks.countBadge', {
+                    completed: parentProgress.completed,
+                    total: parentProgress.total,
+                  })}
+                </span>
+              </span>
+              <span className="font-mono font-medium text-brown-deep">
+                {parentProgress.percentage}%
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-sand-200/80 overflow-hidden">
+              <div
+                style={{ width: `${parentProgress.percentage}%` }}
+                className={`h-full rounded-full transition-all duration-300 ${
+                  parentProgress.percentage === 100 ? 'bg-sage' : 'bg-accent'
+                }`}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Search match indicator when matching subtasks belong to this parent */}
+        {matchedSubCount > 0 && (
+          <div className="mt-2 text-[10px] px-2 py-0.5 rounded-full bg-accent-soft text-accent inline-flex items-center gap-1">
+            <Search className="w-2.5 h-2.5" />
+            <span>{t('tasks.subtasks.matchingSubtasks', { count: matchedSubCount })}</span>
+          </div>
         )}
 
         {/* Footer Row: Due Date & Sticky Notes count */}
@@ -730,6 +852,14 @@ export default function TasksView() {
             </span>
             <span className="text-[10px] text-brown-muted font-light">{t('tasks.metrics.taskUnit')}</span>
           </div>
+          {!isLoading && counts.subtasks > 0 && (
+            <span className="text-[10px] text-brown-muted/80 block mt-0.5">
+              {t('tasks.subtasks.subtasksMetric', {
+                completed: counts.subtasksCompleted,
+                total: counts.subtasks,
+              })}
+            </span>
+          )}
         </div>
 
         {/* Todo Tasks */}
@@ -784,8 +914,40 @@ export default function TasksView() {
         </div>
       </div>
 
-      {/* 3. Search & Filters Toolbar */}
+      {/* 3. Search, View Mode & Filters Toolbar */}
       <div className="bg-canvas-elevated rounded-sheet p-3.5 sm:p-4 border border-sand-200/90 shadow-soft space-y-3">
+        {/* View Mode Segmented Switcher: All | Parent Tasks | Subtasks */}
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-sand-100/80 border border-sand-200/70 w-full sm:w-fit overflow-x-auto">
+          {[
+            { id: 'all', label: t('tasks.views.all'), count: counts.total },
+            { id: 'parents', label: t('tasks.views.parents'), count: counts.parents },
+            { id: 'subtasks', label: t('tasks.views.subtasks'), count: counts.subtasks },
+          ].map((tab) => {
+            const active = viewMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setViewMode(tab.id)}
+                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
+                  active
+                    ? 'bg-canvas-elevated text-brown-deep shadow-soft-sm border border-sand-200/80'
+                    : 'text-brown-muted hover:text-brown-deep'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                    active ? 'bg-accent-soft text-accent' : 'bg-sand-200/70 text-brown-muted'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Search Input & Mobile Filter Toggle */}
         <div className="flex items-center gap-2.5">
           <div className="relative flex-1">
@@ -919,40 +1081,206 @@ export default function TasksView() {
         </div>
       </div>
 
-      {/* 4. Mobile Column Switcher */}
-      <div className="lg:hidden flex rounded-sheet bg-sand-100/80 p-1 border border-sand-200/70">
-        {KANBAN_COLUMNS.map((col) => {
-          const isActive = activeMobileColumn === col.id;
-          const count = columnTasks[col.id]?.length || 0;
-          const ColIcon = col.icon;
-          return (
-            <button
-              key={col.id}
-              type="button"
-              onClick={() => setActiveMobileColumn(col.id)}
-              className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-medium transition-all flex items-center justify-center gap-1.5 ${
-                isActive
-                  ? 'bg-canvas-elevated text-brown-deep shadow-soft'
-                  : 'text-brown-muted hover:text-brown-deep'
-              }`}
-            >
-              <ColIcon className="w-3.5 h-3.5" />
-              <span>{col.title}</span>
-              <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                  isActive ? col.headerBadge : 'bg-sand-200/80 text-brown-muted'
+      {/* 4. Mobile Column Switcher (Kanban views only) */}
+      {viewMode !== 'subtasks' && (
+        <div className="lg:hidden flex rounded-sheet bg-sand-100/80 p-1 border border-sand-200/70">
+          {KANBAN_COLUMNS.map((col) => {
+            const isActive = activeMobileColumn === col.id;
+            const count = columnTasks[col.id]?.length || 0;
+            const ColIcon = col.icon;
+            return (
+              <button
+                key={col.id}
+                type="button"
+                onClick={() => setActiveMobileColumn(col.id)}
+                className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-medium transition-all flex items-center justify-center gap-1.5 ${
+                  isActive
+                    ? 'bg-canvas-elevated text-brown-deep shadow-soft'
+                    : 'text-brown-muted hover:text-brown-deep'
                 }`}
               >
-                {count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                <ColIcon className="w-3.5 h-3.5" />
+                <span>{col.title}</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                    isActive ? col.headerBadge : 'bg-sand-200/80 text-brown-muted'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-      {/* 5. Kanban Board Grid */}
+      {/* 5. Main Content: Subtasks Standalone List OR Kanban Board */}
       {isLoading ? (
         <TaskListSkeleton />
+      ) : viewMode === 'subtasks' ? (
+        filteredTasks.length === 0 ? (
+          <div className="py-14 px-6 rounded-sheet bg-canvas-elevated border border-dashed border-sand-200 text-center space-y-2 shadow-soft">
+            <ListTodo className="w-8 h-8 text-sand-400 mx-auto" />
+            <h3 className="font-display font-medium text-base text-brown-deep">
+              {t('tasks.subtasks.emptySubtasksView')}
+            </h3>
+            <p className="text-xs text-brown-muted font-light max-w-md mx-auto">
+              {t('tasks.subtasks.emptySubtasksViewDesc')}
+            </p>
+          </div>
+        ) : (
+          <div className="bg-canvas-elevated rounded-sheet border border-sand-200/90 shadow-soft divide-y divide-sand-100 overflow-hidden">
+            {filteredTasks.map((sub) => {
+              const subDone = isTaskCompleted(sub);
+              const parentTask = getParentTask(tasks, sub);
+              const pInfo = priorityLabels[sub.priority] || priorityLabels.medium;
+              const formattedDue = formatDueDateTime(sub);
+              const subCol = getTaskColumnId(sub);
+
+              return (
+                <div
+                  key={sub.id}
+                  onClick={() => openDetail(sub, 'task')}
+                  className="group p-3.5 sm:p-4 flex items-start sm:items-center justify-between gap-3 hover:bg-sand-50/70 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    {/* Checkbox */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleTaskComplete(sub.id);
+                      }}
+                      className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-all ${
+                        subDone
+                          ? 'bg-sage border-sage text-white'
+                          : 'border-sand-400 hover:border-accent bg-canvas-elevated'
+                      }`}
+                      title={subDone ? t('tasks.reopenTask') : t('tasks.completeTask')}
+                    >
+                      {subDone && <Check className="w-3 h-3 stroke-[2.6]" />}
+                    </button>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`text-xs sm:text-sm font-medium ${
+                            subDone ? 'line-through text-brown-muted' : 'text-brown-deep group-hover:text-accent'
+                          }`}
+                        >
+                          {sub.title}
+                        </span>
+                        <span className={`text-[10px] px-2 py-0.5 rounded-full ${pInfo.color}`}>
+                          {pInfo.text}
+                        </span>
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full ${
+                            subCol === 'completed'
+                              ? 'bg-sage/10 text-sage'
+                              : subCol === 'in_progress'
+                              ? 'bg-accent/10 text-accent'
+                              : 'bg-sand-100 text-brown-muted'
+                          }`}
+                        >
+                          {subCol === 'completed'
+                            ? t('tasks.columns.completed')
+                            : subCol === 'in_progress'
+                            ? t('tasks.columns.inProgress')
+                            : t('tasks.columns.pending')}
+                        </span>
+                      </div>
+
+                      {/* Linked Parent Task Clickable Chip + Meta */}
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-brown-muted">
+                        {parentTask && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openDetail(parentTask, 'task');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-soft/70 hover:bg-accent-soft text-accent border border-accent/20 text-[10px] font-medium transition-colors"
+                            title={t('tasks.subtasks.openParent')}
+                          >
+                            <Layers className="w-3 h-3 shrink-0" />
+                            <span className="truncate max-w-[200px] sm:max-w-[300px]">
+                              {parentTask.title}
+                            </span>
+                            <ArrowLeft
+                              className={`w-2.5 h-2.5 shrink-0 ${isRTL ? '' : 'rotate-180'}`}
+                            />
+                          </button>
+                        )}
+
+                        {sub.assignee && (
+                          <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-sand-100 text-brown-muted">
+                            <User className="w-2.5 h-2.5 text-sand-500" />
+                            <span>{sub.assignee}</span>
+                          </span>
+                        )}
+
+                        {formattedDue && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-brown-muted">
+                            <Calendar className="w-3 h-3 text-sand-400" />
+                            <span>{formattedDue}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick Edit & Delete */}
+                  <div className="flex items-center gap-1 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openModal('task', sub);
+                      }}
+                      className="p-1.5 text-sand-400 hover:text-brown-deep rounded-lg hover:bg-sand-100 transition-colors"
+                      title={t('tasks.subtasks.editSubtask')}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm(t('tasks.subtasks.deleteSubtaskConfirm'))) {
+                          deleteTask(sub.id);
+                        }
+                      }}
+                      className="p-1.5 text-sand-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors"
+                      title={t('tasks.subtasks.deleteSubtask')}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : viewMode === 'parents' && filteredTasks.length === 0 ? (
+        <div className="py-14 px-6 rounded-sheet bg-canvas-elevated border border-dashed border-sand-200 text-center space-y-3 shadow-soft">
+          <Layers className="w-8 h-8 text-sand-400 mx-auto" />
+          <div className="space-y-1">
+            <h3 className="font-display font-medium text-base text-brown-deep">
+              {t('tasks.subtasks.emptyParentsView')}
+            </h3>
+            <p className="text-xs text-brown-muted font-light max-w-md mx-auto">
+              {t('tasks.subtasks.emptyParentsViewDesc')}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openModal('task', { taskType: 'parent' })}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-medium transition-all shadow-soft"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{t('tasks.modal.parentTask')}</span>
+          </button>
+        </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
           {KANBAN_COLUMNS.map((col) => {

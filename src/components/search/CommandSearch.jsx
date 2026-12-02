@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Search, X, CheckSquare, FileText, ArrowLeft } from '../common/Icons';
+import { Search, X, CheckSquare, FileText, ArrowLeft, Layers } from '../common/Icons';
 import { useAthar } from '../../context/AtharContext';
+import { isParentTask, isSubtask, getParentTask } from '../../utils/taskHierarchy';
 
 export default function CommandSearch() {
   const { modalState, closeModal, openDetail, tasks, notes, t, dir, isRTL } = useAthar();
@@ -23,7 +24,7 @@ export default function CommandSearch() {
     const q = query.trim().toLowerCase();
     const results = [];
 
-    // Search tasks
+    // Search tasks (regular, parent, and subtasks)
     if (filterType === 'all' || filterType === 'tasks') {
       tasks.forEach((tItem) => {
         const matchesTitle = tItem.title && tItem.title.toLowerCase().includes(q);
@@ -31,16 +32,20 @@ export default function CommandSearch() {
           (tItem.notes && tItem.notes.toLowerCase().includes(q)) ||
           (tItem.description && tItem.description.toLowerCase().includes(q));
         const matchesCategory = tItem.category && tItem.category.toLowerCase().includes(q);
+        const matchesAssignee = tItem.assignee && tItem.assignee.toLowerCase().includes(q);
 
-        if (matchesTitle || matchesNotes || matchesCategory) {
+        if (matchesTitle || matchesNotes || matchesCategory || matchesAssignee) {
+          const parentItem = isSubtask(tItem) ? getParentTask(tasks, tItem) : null;
           results.push({
             id: tItem.id,
             itemType: 'task',
+            taskKind: isParentTask(tItem) ? 'parent' : isSubtask(tItem) ? 'subtask' : 'regular',
+            parentTitle: parentItem ? parentItem.title : null,
             title: tItem.title,
             snippet:
               tItem.notes ||
               tItem.description ||
-              (tItem.dueDate ? `${t('common.date')}: ${tItem.dueDate}` : ''),
+              (tItem.dueDate ? `${t('common.date')}: ${tItem.dueDate.split('T')[0]}` : ''),
             date: tItem.dueDate
               ? tItem.dueDate.split('T')[0]
               : tItem.createdAt
@@ -82,25 +87,24 @@ export default function CommandSearch() {
     openDetail(item.raw, item.itemType);
   };
 
-  const getItemIcon = (type) => {
-    switch (type) {
-      case 'task':
-        return <CheckSquare className="w-4 h-4 text-brown-muted" />;
-      case 'note':
-      default:
-        return <FileText className="w-4 h-4 text-accent" />;
+  const getItemIcon = (item) => {
+    if (item.itemType === 'task') {
+      if (item.taskKind === 'parent' || item.taskKind === 'subtask') {
+        return <Layers className="w-4 h-4 text-accent" />;
+      }
+      return <CheckSquare className="w-4 h-4 text-brown-muted" />;
     }
+    return <FileText className="w-4 h-4 text-accent" />;
   };
 
-  const getItemTypeName = (type) => {
-    switch (type) {
-      case 'task':
-        return t('nav.tasks');
-      case 'note':
-        return t('nav.notes');
-      default:
-        return '';
+  const getItemTypeName = (item) => {
+    if (item.itemType === 'task') {
+      if (item.taskKind === 'parent') return t('tasks.subtasks.parentTaskLabel');
+      if (item.taskKind === 'subtask') return t('tasks.subtasks.subtaskLabel');
+      return t('nav.tasks');
     }
+    if (item.itemType === 'note') return t('nav.notes');
+    return '';
   };
 
   return (
@@ -196,17 +200,25 @@ export default function CommandSearch() {
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div className="p-2 rounded-lg bg-sand-100 group-hover:bg-canvas-elevated flex-shrink-0 mt-0.5">
-                      {getItemIcon(item.itemType)}
+                      {getItemIcon(item)}
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-medium text-brown-deep truncate">
                           {item.title}
                         </span>
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-sand-200/60 text-brown-muted">
-                          {getItemTypeName(item.itemType)}
+                          {getItemTypeName(item)}
                         </span>
                       </div>
+                      {item.parentTitle && (
+                        <p className="text-[10px] text-accent truncate mt-0.5 flex items-center gap-1">
+                          <Layers className="w-2.5 h-2.5 shrink-0" />
+                          <span>
+                            {t('tasks.subtasks.linkedParent')}: {item.parentTitle}
+                          </span>
+                        </p>
+                      )}
                       {item.snippet && (
                         <p className="text-[11px] text-brown-muted truncate mt-0.5">
                           {item.snippet}
