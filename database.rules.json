@@ -2,8 +2,8 @@
   "rules": {
     "users": {
       "$userId": {
-        ".read": true,
-        ".write": true,
+        ".read": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
+        ".write": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
         "tasks": {
           ".indexOn": ["createdAt", "bucket", "priority", "completed"]
         },
@@ -12,6 +12,94 @@
         },
         "activity": {
           ".indexOn": ["createdAt"]
+        },
+        "push_subscriptions": {
+          ".read": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
+          ".write": "auth != null && (auth.uid === $userId || $userId === 'main_user')"
+        },
+        "reminders": {
+          ".read": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
+          ".write": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
+          ".indexOn": ["dueAt", "status", "targetId"]
+        },
+        "notifications": {
+          ".read": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
+          ".write": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
+          ".indexOn": ["createdAt", "read"]
+        }
+      }
+    },
+    "reminders_queue": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["dueAt", "userId"]
+    },
+    "userWorkspaces": {
+      "$userId": {
+        ".read": "auth != null && auth.uid === $userId",
+        ".write": "auth != null"
+      }
+    },
+    "workspaces": {
+      "$workspaceId": {
+        ".read": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()",
+        ".write": "auth != null && (!data.exists() ? newData.child('ownerId').val() === auth.uid : (root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'owner' || root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'admin'))"
+      }
+    },
+    "workspaceMembers": {
+      "$workspaceId": {
+        ".read": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()",
+        "$memberUid": {
+          ".write": "auth != null && (auth.uid === $memberUid || root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'owner' || root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'admin')"
+        }
+      }
+    },
+    "workspaceInvitations": {
+      "$inviteCode": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "workspaceJoinRequests": {
+      "$workspaceId": {
+        ".read": "auth != null && (root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists() || data.child(auth.uid).exists())",
+        "$requestId": {
+          ".write": "auth != null"
+        }
+      }
+    },
+    "workspaceTasks": {
+      "$workspaceId": {
+        ".read": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()",
+        ".indexOn": ["status", "priority", "assignedTo", "dueDate", "createdAt"],
+        "$taskId": {
+          ".write": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()"
+        }
+      }
+    },
+    "workspaceNotes": {
+      "$workspaceId": {
+        ".read": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()",
+        ".indexOn": ["updatedAt", "createdAt"],
+        "$noteId": {
+          ".write": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()"
+        }
+      }
+    },
+    "workspaceActivity": {
+      "$workspaceId": {
+        ".read": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()",
+        ".indexOn": ["createdAt"],
+        "$activityId": {
+          ".write": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists() && newData.child('uid').val() === auth.uid"
+        }
+      }
+    },
+    "workspacePresence": {
+      "$workspaceId": {
+        ".read": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid"
         }
       }
     }

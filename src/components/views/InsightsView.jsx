@@ -10,16 +10,16 @@ import {
 import { useAthar } from '../../context/AtharContext';
 
 export default function InsightsView() {
-  const { stats, activity, tasks, notes } = useAthar();
+  const { stats, activity, t, dir, isRTL } = useAthar();
 
   // Balance between Action (Tasks) and Reflection (Notes)
   const totalEntries = stats.totalCompleted + stats.totalNotes;
-  const tasksPercent = totalEntries > 0 ? Math.round((stats.totalCompleted / totalEntries) * 100) : 50;
+  const tasksPercent =
+    totalEntries > 0 ? Math.round((stats.totalCompleted / totalEntries) * 100) : 50;
   const notesPercent = 100 - tasksPercent;
 
   // Real Weekly activity distribution from Firebase
   const weekDays = useMemo(() => {
-    const daysArabic = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
     const counts = [0, 0, 0, 0, 0, 0, 0];
 
     // Count real activity logs in last 7 days
@@ -31,34 +31,42 @@ export default function InsightsView() {
       }
     });
 
+    const locale = isRTL ? 'ar-SA' : 'en-US';
+    // Helper to get day name for index (0: Sunday, ..., 6: Saturday)
+    const getDayName = (dayIndex) => {
+      // 2026-01-04 is a Sunday
+      const sample = new Date(2026, 0, 4 + dayIndex);
+      return new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(sample);
+    };
+
     return [
-      { day: 'السبت', val: counts[6] },
-      { day: 'الأحد', val: counts[0] },
-      { day: 'الإثنين', val: counts[1] },
-      { day: 'الثلاثاء', val: counts[2] },
-      { day: 'الأربعاء', val: counts[3] },
-      { day: 'الخميس', val: counts[4] },
-      { day: 'الجمعة', val: counts[5] },
+      { day: getDayName(6), val: counts[6] },
+      { day: getDayName(0), val: counts[0] },
+      { day: getDayName(1), val: counts[1] },
+      { day: getDayName(2), val: counts[2] },
+      { day: getDayName(3), val: counts[3] },
+      { day: getDayName(4), val: counts[4] },
+      { day: getDayName(5), val: counts[5] },
     ];
-  }, [activity]);
+  }, [activity, isRTL]);
 
   const maxVal = Math.max(...weekDays.map((w) => w.val), 1);
 
   return (
-    <div className="space-y-8 max-w-4xl mx-auto pb-16 animate-fade-in">
+    <div className="space-y-8 max-w-4xl mx-auto pb-16 animate-fade-in" dir={dir}>
       {/* Editorial Title */}
       <div>
         <div className="flex items-center gap-2 mb-1.5">
           <Feather className="w-4 h-4 text-accent" />
           <span className="text-xs uppercase tracking-widest text-brown-muted font-medium">
-            تأملات الأثر
+            {t('insights.reflections')}
           </span>
         </div>
         <h1 className="font-display font-medium text-2xl text-brown-deep tracking-tight">
-          أَثَـرُك
+          {t('insights.title')}
         </h1>
         <p className="text-xs text-brown-muted font-light mt-0.5">
-          نظرة هادئة على مسيرتك المسجلة في السحاب، لاستشعار قيمة ما تنجزه وتدونه يومًا بيوم.
+          {t('insights.subtitle')}
         </p>
       </div>
 
@@ -67,49 +75,57 @@ export default function InsightsView() {
         {/* Completed Tasks */}
         <div className="p-5 rounded-sheet bg-canvas-elevated border border-sand-200/90 shadow-soft">
           <div className="flex items-center justify-between mb-3 text-brown-muted">
-            <span className="text-xs">المهام المنجزة</span>
+            <span className="text-xs">{t('insights.completedTasks')}</span>
             <CheckCircle2 className="w-4 h-4 text-sage" />
           </div>
           <span className="font-display font-medium text-2xl sm:text-3xl text-brown-deep">
             {stats.totalCompleted}
           </span>
-          <span className="text-[10px] text-brown-muted block mt-1">خطوة تحققت بنجاح</span>
+          <span className="text-[10px] text-brown-muted block mt-1">
+            {t('insights.completedSubtitle')}
+          </span>
         </div>
 
         {/* Written Notes */}
         <div className="p-5 rounded-sheet bg-canvas-elevated border border-sand-200/90 shadow-soft">
           <div className="flex items-center justify-between mb-3 text-brown-muted">
-            <span className="text-xs">الملاحظات والأفكار</span>
+            <span className="text-xs">{t('insights.totalNotes')}</span>
             <FileText className="w-4 h-4 text-brown-muted" />
           </div>
           <span className="font-display font-medium text-2xl sm:text-3xl text-brown-deep">
             {stats.totalNotes}
           </span>
-          <span className="text-[10px] text-brown-muted block mt-1">فكرة تم تدوينها</span>
+          <span className="text-[10px] text-brown-muted block mt-1">
+            {t('insights.notesSubtitle')}
+          </span>
         </div>
 
         {/* Total Activities Recorded */}
         <div className="p-5 rounded-sheet bg-canvas-elevated border border-sand-200/90 shadow-soft">
           <div className="flex items-center justify-between mb-3 text-brown-muted">
-            <span className="text-xs">الأنشطة المسجلة</span>
+            <span className="text-xs">{t('insights.activityTotal')}</span>
             <History className="w-4 h-4 text-accent" />
           </div>
           <span className="font-display font-medium text-2xl sm:text-3xl text-brown-deep">
             {activity.length}
           </span>
-          <span className="text-[10px] text-brown-muted block mt-1">حدث في سجلك الحي</span>
+          <span className="text-[10px] text-brown-muted block mt-1">
+            {t('insights.activitySubtitle')}
+          </span>
         </div>
 
         {/* Active Days */}
         <div className="p-5 rounded-sheet bg-canvas-elevated border border-sand-200/90 shadow-soft">
           <div className="flex items-center justify-between mb-3 text-brown-muted">
-            <span className="text-xs">الأيام النشطة</span>
+            <span className="text-xs">{t('insights.activeDays')}</span>
             <CalendarDays className="w-4 h-4 text-accent" />
           </div>
           <span className="font-display font-medium text-2xl sm:text-3xl text-brown-deep">
             {stats.activeDaysCount}
           </span>
-          <span className="text-[10px] text-brown-muted block mt-1">يومًا في حضور ووعي</span>
+          <span className="text-[10px] text-brown-muted block mt-1">
+            {t('insights.activeDaysSubtitle')}
+          </span>
         </div>
       </div>
 
@@ -118,23 +134,29 @@ export default function InsightsView() {
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-display font-medium text-base text-brown-deep">
-              إيقاع الأسبوع
+              {t('insights.weeklyRhythm')}
             </h3>
             <p className="text-xs text-brown-muted font-light mt-0.5">
-              توزيع أنشطتك وتدوينك المسجلة خلال أيام الأسبوع
+              {t('insights.weeklyRhythmDesc')}
             </p>
           </div>
           <div className="text-xs text-brown-muted bg-sand-100 px-3 py-1 rounded-full">
-            تحديث لحظي
+            {t('insights.realtimeUpdate')}
           </div>
         </div>
 
         {/* Minimal Bar Chart */}
         <div className="h-40 flex items-end justify-between gap-3 pt-6 border-b border-sand-100 pb-2">
           {weekDays.map((item, idx) => {
-            const heightPercent = Math.max(Math.round((item.val / maxVal) * 100), item.val > 0 ? 15 : 4);
+            const heightPercent = Math.max(
+              Math.round((item.val / maxVal) * 100),
+              item.val > 0 ? 15 : 4
+            );
             return (
-              <div key={idx} className="flex-1 flex flex-col items-center gap-2 group h-full justify-end">
+              <div
+                key={idx}
+                className="flex-1 flex flex-col items-center gap-2 group h-full justify-end"
+              >
                 <span className="text-[10px] text-brown-muted opacity-0 group-hover:opacity-100 transition-opacity">
                   {item.val}
                 </span>
@@ -155,14 +177,14 @@ export default function InsightsView() {
         </div>
       </div>
 
-      {/* Balance of Traces (توازن أثرك) */}
+      {/* Balance of Traces */}
       <div className="p-6 sm:p-8 rounded-sheet bg-canvas-elevated border border-sand-200/90 shadow-soft space-y-4">
         <div>
           <h3 className="font-display font-medium text-base text-brown-deep">
-            توازن مساحتك
+            {t('insights.spaceBalance')}
           </h3>
           <p className="text-xs text-brown-muted font-light mt-0.5">
-            نسبة توزيع مدخلاتك بين خطوات العمل والتدوين
+            {t('insights.spaceBalanceDesc')}
           </p>
         </div>
 
@@ -171,12 +193,12 @@ export default function InsightsView() {
           <div
             style={{ width: `${tasksPercent}%` }}
             className="bg-sage transition-all"
-            title={`إنجاز المهام ${tasksPercent}%`}
+            title={t('insights.taskBalance', { percent: tasksPercent })}
           />
           <div
             style={{ width: `${notesPercent}%` }}
             className="bg-accent transition-all"
-            title={`التأملات والملاحظات ${notesPercent}%`}
+            title={t('insights.notesBalance', { percent: notesPercent })}
           />
         </div>
 
@@ -184,11 +206,11 @@ export default function InsightsView() {
         <div className="flex flex-wrap items-center justify-around gap-4 pt-2 text-xs text-brown-muted">
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full bg-sage" />
-            <span>إنجاز المهام ({tasksPercent}%)</span>
+            <span>{t('insights.taskBalance', { percent: tasksPercent })}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full bg-accent" />
-            <span>الملاحظات والأفكار ({notesPercent}%)</span>
+            <span>{t('insights.notesBalance', { percent: notesPercent })}</span>
           </div>
         </div>
       </div>
@@ -200,10 +222,10 @@ export default function InsightsView() {
         </div>
         <div>
           <h4 className="font-display font-medium text-sm text-brown-deep mb-1">
-            الأثر الحقيقي
+            {t('insights.quoteTitle')}
           </h4>
           <p className="text-xs text-brown-muted leading-relaxed font-light">
-            "الأثر ليس في كثرة ما ننجزه على عجل، بل في صفاء ما نحفظه ونمنحه اهتمامنا الصادق."
+            {t('insights.quoteText')}
           </p>
         </div>
       </div>

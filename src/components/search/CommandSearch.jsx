@@ -3,7 +3,7 @@ import { Search, X, CheckSquare, FileText, ArrowLeft } from '../common/Icons';
 import { useAthar } from '../../context/AtharContext';
 
 export default function CommandSearch() {
-  const { modalState, closeModal, openDetail, tasks, notes } = useAthar();
+  const { modalState, closeModal, openDetail, tasks, notes, t, dir, isRTL } = useAthar();
   const isOpen = modalState.type === 'search';
 
   const [query, setQuery] = useState('');
@@ -25,24 +25,28 @@ export default function CommandSearch() {
 
     // Search tasks
     if (filterType === 'all' || filterType === 'tasks') {
-      tasks.forEach((t) => {
-        const matchesTitle = t.title && t.title.toLowerCase().includes(q);
+      tasks.forEach((tItem) => {
+        const matchesTitle = tItem.title && tItem.title.toLowerCase().includes(q);
         const matchesNotes =
-          (t.notes && t.notes.toLowerCase().includes(q)) ||
-          (t.description && t.description.toLowerCase().includes(q));
-        const matchesCategory = t.category && t.category.toLowerCase().includes(q);
+          (tItem.notes && tItem.notes.toLowerCase().includes(q)) ||
+          (tItem.description && tItem.description.toLowerCase().includes(q));
+        const matchesCategory = tItem.category && tItem.category.toLowerCase().includes(q);
 
         if (matchesTitle || matchesNotes || matchesCategory) {
           results.push({
-            id: t.id,
+            id: tItem.id,
             itemType: 'task',
-            title: t.title,
+            title: tItem.title,
             snippet:
-              t.notes ||
-              t.description ||
-              (t.dueDate ? `الموعد: ${t.dueDate}` : 'مهمة بدون تفاصيل إضافية'),
-            date: t.dueDate ? t.dueDate.split('T')[0] : t.createdAt ? t.createdAt.split('T')[0] : '',
-            raw: t,
+              tItem.notes ||
+              tItem.description ||
+              (tItem.dueDate ? `${t('common.date')}: ${tItem.dueDate}` : ''),
+            date: tItem.dueDate
+              ? tItem.dueDate.split('T')[0]
+              : tItem.createdAt
+              ? tItem.createdAt.split('T')[0]
+              : '',
+            raw: tItem,
           });
         }
       });
@@ -60,7 +64,7 @@ export default function CommandSearch() {
             id: n.id,
             itemType: 'note',
             title: n.title,
-            snippet: n.content ? n.content.slice(0, 100) + '...' : 'ملاحظة',
+            snippet: n.content ? n.content.slice(0, 100) + '...' : '',
             date: n.createdAt ? n.createdAt.split('T')[0] : '',
             raw: n,
           });
@@ -69,7 +73,7 @@ export default function CommandSearch() {
     }
 
     return results;
-  }, [query, filterType, tasks, notes]);
+  }, [query, filterType, tasks, notes, t]);
 
   if (!isOpen) return null;
 
@@ -90,14 +94,20 @@ export default function CommandSearch() {
 
   const getItemTypeName = (type) => {
     switch (type) {
-      case 'task': return 'مهمة';
-      case 'note': return 'ملاحظة';
-      default: return 'عنصر';
+      case 'task':
+        return t('nav.tasks');
+      case 'note':
+        return t('nav.notes');
+      default:
+        return '';
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 sm:p-6 pt-16 sm:pt-24">
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center p-4 sm:p-6 pt-16 sm:pt-24"
+      dir={dir}
+    >
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-sand-900/35 backdrop-blur-sm transition-opacity animate-fade-in"
@@ -117,7 +127,7 @@ export default function CommandSearch() {
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ابحث في مهامك أو ملاحظاتك المسجلة..."
+            placeholder={t('common.searchPlaceholder')}
             className="w-full bg-transparent text-brown-deep placeholder:text-sand-400 text-sm sm:text-base focus:outline-none"
           />
           {query ? (
@@ -137,11 +147,13 @@ export default function CommandSearch() {
 
         {/* Filters */}
         <div className="px-5 py-2.5 bg-canvas-subtle/60 border-b border-sand-100 flex items-center gap-2 overflow-x-auto text-xs">
-          <span className="text-[11px] text-brown-muted ml-2">تصفية:</span>
+          <span className={`text-[11px] text-brown-muted ${isRTL ? 'ml-2' : 'mr-2'}`}>
+            {t('common.filter') || 'Filter'}:
+          </span>
           {[
-            { id: 'all', label: 'الكل' },
-            { id: 'tasks', label: 'المهام' },
-            { id: 'notes', label: 'الملاحظات' },
+            { id: 'all', label: t('common.all') },
+            { id: 'tasks', label: t('nav.tasks') },
+            { id: 'notes', label: t('nav.notes') },
           ].map((f) => (
             <button
               type="button"
@@ -162,19 +174,19 @@ export default function CommandSearch() {
         <div className="max-h-[60vh] overflow-y-auto p-3">
           {!query.trim() ? (
             <div className="py-12 text-center text-brown-muted">
-              <p className="text-xs">اكتب كلمة مفتاحية للبحث السريع في أرجاء أثر</p>
-              <p className="text-[11px] text-sand-400 mt-1">يمكنك استخدام اختصار Ctrl + K في أي وقت</p>
+              <p className="text-xs">{t('common.searchPlaceholder')}</p>
+              <p className="text-[11px] text-sand-400 mt-1">Ctrl + K</p>
             </div>
           ) : searchResults.length === 0 ? (
             <div className="py-12 text-center text-brown-muted">
-              <p className="text-xs">لم نجد نتائج مطابقة لـ "{query}"</p>
-              <p className="text-[11px] text-sand-400 mt-1">جرّب استخدام كلمات عامة أو تعديل التصفية</p>
+              <p className="text-xs">"{query}"</p>
             </div>
           ) : (
             <div className="space-y-1">
               <div className="px-3 py-1 text-[11px] font-medium text-brown-muted flex justify-between">
-                <span>النتائج ({searchResults.length})</span>
-                <span>اضغط للفتح</span>
+                <span>
+                  {searchResults.length}
+                </span>
               </div>
               {searchResults.map((item) => (
                 <div
@@ -183,7 +195,7 @@ export default function CommandSearch() {
                   className="group flex items-center justify-between p-3 rounded-xl hover:bg-sand-100/80 cursor-pointer transition-colors"
                 >
                   <div className="flex items-start gap-3 min-w-0">
-                    <div className="p-2 rounded-lg bg-sand-100 group-hover:bg-white flex-shrink-0 mt-0.5">
+                    <div className="p-2 rounded-lg bg-sand-100 group-hover:bg-canvas-elevated flex-shrink-0 mt-0.5">
                       {getItemIcon(item.itemType)}
                     </div>
                     <div className="min-w-0">
@@ -195,15 +207,17 @@ export default function CommandSearch() {
                           {getItemTypeName(item.itemType)}
                         </span>
                       </div>
-                      <p className="text-[11px] text-brown-muted truncate mt-0.5">
-                        {item.snippet}
-                      </p>
+                      {item.snippet && (
+                        <p className="text-[11px] text-brown-muted truncate mt-0.5">
+                          {item.snippet}
+                        </p>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 flex-shrink-0 text-brown-muted text-xs mr-3">
+                  <div className={`flex items-center gap-2 flex-shrink-0 text-brown-muted text-xs ${isRTL ? 'mr-3' : 'ml-3'}`}>
                     <span className="text-[10px] hidden sm:inline">{item.date}</span>
-                    <ArrowLeft className="w-3.5 h-3.5 text-sand-400 group-hover:text-accent transition-colors" />
+                    <ArrowLeft className={`w-3.5 h-3.5 text-sand-400 group-hover:text-accent transition-colors ${isRTL ? '' : 'rotate-180'}`} />
                   </div>
                 </div>
               ))}

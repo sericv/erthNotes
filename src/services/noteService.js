@@ -1,5 +1,7 @@
 import { ref, set, update, remove, onValue } from 'firebase/database';
 import { database } from '../config/firebase';
+import { normalizeNoteColor, DEFAULT_NOTE_COLOR } from '../data/noteColors';
+import { cancelRemindersForTarget } from './reminderService';
 
 /**
  * Listen to real-time changes in user's notes
@@ -46,6 +48,7 @@ export async function createNote(userId, noteData) {
     category: noteData.category || 'عام',
     type: noteData.type || 'text',
     pinned: Boolean(noteData.pinned),
+    color: normalizeNoteColor(noteData.color),
     createdAt: now,
     updatedAt: now,
     linkedTaskId: noteData.linkedTaskId || null,
@@ -90,4 +93,5 @@ export async function togglePinNote(userId, noteId, currentPinned) {
 export async function deleteNote(userId, noteId) {
   const noteRef = ref(database, `users/${userId}/notes/${noteId}`);
   await remove(noteRef);
+  cancelRemindersForTarget(userId, noteId).catch(() => null);
 }

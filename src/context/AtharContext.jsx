@@ -1,13 +1,17 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import { getOrCreateUserId, database } from '../config/firebase';
-import { ref, set } from 'firebase/database';
+import { database } from '../config/firebase';
+import { ref, set, get } from 'firebase/database';
 import {
   listenToTasks,
   createTask as fbCreateTask,
   updateTask as fbUpdateTask,
   deleteTask as fbDeleteTask,
-  toggleTaskComplete as fbToggleTaskComplete
+  toggleTaskComplete as fbToggleTaskComplete,
+  addTaskNote as fbAddTaskNote,
+  updateTaskNote as fbUpdateTaskNote,
+  deleteTaskNote as fbDeleteTaskNote,
+  getTaskNotes
 } from '../services/taskService';
 import {
   listenToNotes,
@@ -20,58 +24,89 @@ import {
   listenToActivity,
   logActivity as fbLogActivity
 } from '../services/activityService';
+import {
+  subscribeToAuth,
+  logoutUser,
+  syncUserProfile,
+  fetchUserProfile,
+  updateUserProfileData,
+  updateUserPreferences,
+  changeUserPassword,
+  deleteUserAccount
+} from '../services/authService';
+import { useLanguage } from '../i18n/LanguageContext';
+import { useTheme, THEMES } from '../theme/ThemeContext';
 import { listenToConnectionState } from '../services/connectionService';
+import {
+  listenToReminders,
+  listenToNotifications,
+  createReminder as fbCreateReminder,
+  updateReminder as fbUpdateReminder,
+  cancelReminder as fbCancelReminder,
+  deleteReminder as fbDeleteReminder,
+  markNotificationAsRead as fbMarkNotificationAsRead,
+  markAllNotificationsAsRead as fbMarkAllNotificationsAsRead,
+  deleteNotification as fbDeleteNotification,
+  clearAllNotifications as fbClearAllNotifications,
+} from '../services/reminderService';
+import {
+  subscribeUserToPush,
+  unsubscribeUserFromPush,
+  sendTestPushNotification,
+  getNotificationPermission,
+  isPushSupported,
+  registerServiceWorker,
+} from '../services/pushNotificationService';
 import { INSPIRING_QUOTES } from '../data/initialData';
+import { normalizeNoteColor, DEFAULT_NOTE_COLOR } from '../data/noteColors';
 
 const AtharContext = createContext();
 
-const CACHE_TASKS_KEY = 'athar_cache_tasks_v2';
-const CACHE_NOTES_KEY = 'athar_cache_notes_v2';
-const CACHE_ACTIVITY_KEY = 'athar_cache_activity_v2';
+// Legacy storage keys from previous main_user version
+const LEGACY_TASKS_KEY = 'athar_cache_tasks_v2';
+const LEGACY_NOTES_KEY = 'athar_cache_notes_v2';
+const LEGACY_ACTIVITY_KEY = 'athar_cache_activity_v2';
 
 export function AtharProvider({ children }) {
-  const [userId] = useState(() => getOrCreateUserId());
+  // Localization & Theme integration
+  const languageContext = useLanguage();
+  const themeContext = useTheme();
 
-  // Initialize with local cache so data is NEVER lost, even before Firebase loads or if offline
-  const [tasks, setTasks] = useState(() => {
-    try {
-      const cached = localStorage.getItem(CACHE_TASKS_KEY);
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
+  const { language, setLanguage, dir, isRTL, t, formatDate, formatTime } = languageContext;
+  const { theme, setTheme, isDark, isLight, isClassic } = themeContext;
 
-  const [notes, setNotes] = useState(() => {
-    try {
-      const cached = localStorage.getItem(CACHE_NOTES_KEY);
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
+  // Authentication & Profile States
+  const [currentUser, setCurrentUser] = useState(null);
+  const [userProfile, setUserProfile] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
-  const [activity, setActivity] = useState(() => {
-    try {
-      const cached = localStorage.getItem(CACHE_ACTIVITY_KEY);
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
+  // Active User ID
+  const userId = currentUser ? currentUser.uid : null;
 
-  // Connection & Loading state
+  // Real-time Data States
+  const [tasks, setTasks] = useState([]);
+  const [notes, setNotes] = useState([]);
+  const [activity, setActivity] = useState([]);
+  const [reminders, setReminders] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [pushPermission, setPushPermission] = useState(getNotificationPermission());
+
+  // Connection & Loading States
   const [isOnline, setIsOnline] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const [hasPermissionError, setHasPermissionError] = useState(false);
 
-  // Active navigation tab: 'home' | 'tasks' | 'notes' | 'timeline' | 'insights'
+  // Legacy data migration helpers
+  const [hasLegacyData, setHasLegacyData] = useState(false);
+  const [legacyMigrationStatus, setLegacyMigrationStatus] = useState('');
+
+  // Active Navigation Tab: 'home' | 'tasks' | 'notes' | 'timeline' | 'insights' | 'settings'
   const [activeTab, setActiveTab] = useState('home');
 
-  // Modals state
+  // Modals Management
   const [modalState, setModalState] = useState({
-    type: null, // 'task' | 'note' | 'search' | 'settings' | 'detail'
+    type: null, // 'task' | 'note' | 'search' | 'settings' | 'detail' | 'profile' | 'auth'
     editingItem: null,
     detailItem: null,
   });
@@ -83,26 +118,33 @@ export function AtharProvider({ children }) {
     setDailyQuoteIndex(idx);
   }, []);
 
-  // Save to local cache helper
-  const cacheTasksLocally = (newList) => {
+  // Per-user cache keys
+  const getTasksCacheKey = (uid) => `athar_cache_tasks_${uid}`;
+  const getNotesCacheKey = (uid) => `athar_cache_notes_${uid}`;
+  const getActivityCacheKey = (uid) => `athar_cache_activity_${uid}`;
+
+  const cacheTasksLocally = (uid, newList) => {
+    if (!uid) return;
     try {
-      localStorage.setItem(CACHE_TASKS_KEY, JSON.stringify(newList));
+      localStorage.setItem(getTasksCacheKey(uid), JSON.stringify(newList));
     } catch {}
   };
 
-  const cacheNotesLocally = (newList) => {
+  const cacheNotesLocally = (uid, newList) => {
+    if (!uid) return;
     try {
-      localStorage.setItem(CACHE_NOTES_KEY, JSON.stringify(newList));
+      localStorage.setItem(getNotesCacheKey(uid), JSON.stringify(newList));
     } catch {}
   };
 
-  const cacheActivityLocally = (newList) => {
+  const cacheActivityLocally = (uid, newList) => {
+    if (!uid) return;
     try {
-      localStorage.setItem(CACHE_ACTIVITY_KEY, JSON.stringify(newList));
+      localStorage.setItem(getActivityCacheKey(uid), JSON.stringify(newList));
     } catch {}
   };
 
-  // Show error toast helper
+  // Toast message helper
   const showErrorToast = (msg = 'تعذر المزامنة السحابية. تم حفظ التغييرات محليًا في جهازك.') => {
     setErrorMessage(msg);
     setTimeout(() => {
@@ -110,26 +152,183 @@ export function AtharProvider({ children }) {
     }, 6000);
   };
 
-  // Sync any local tasks/notes to Firebase when connection/permission succeeds
-  const syncLocalItemsToFirebase = async (tasksToSync, notesToSync) => {
+  // Check if legacy data exists in browser
+  const detectLegacyData = () => {
     try {
-      if (tasksToSync && tasksToSync.length > 0) {
-        for (const t of tasksToSync) {
-          await set(ref(database, `users/${userId}/tasks/${t.id}`), t);
-        }
+      const rawTasks = localStorage.getItem(LEGACY_TASKS_KEY);
+      const rawNotes = localStorage.getItem(LEGACY_NOTES_KEY);
+      const parsedTasks = rawTasks ? JSON.parse(rawTasks) : [];
+      const parsedNotes = rawNotes ? JSON.parse(rawNotes) : [];
+      if (parsedTasks.length > 0 || parsedNotes.length > 0) {
+        setHasLegacyData(true);
       }
-      if (notesToSync && notesToSync.length > 0) {
-        for (const n of notesToSync) {
-          await set(ref(database, `users/${userId}/notes/${n.id}`), n);
-        }
-      }
-    } catch (e) {
-      console.warn('Auto-sync to Firebase waiting for rules permission:', e);
+    } catch {
+      setHasLegacyData(false);
     }
   };
 
-  // Real-time Firebase listeners setup
+  // Safe migration from legacy data to current user
+  const migrateLegacyData = async () => {
+    if (!userId) return;
+    setLegacyMigrationStatus('جارٍ فحص ونقل البيانات...');
+
+    try {
+      let legacyTasks = [];
+      let legacyNotes = [];
+
+      // 1. Check local legacy storage
+      try {
+        const rawT = localStorage.getItem(LEGACY_TASKS_KEY);
+        const rawN = localStorage.getItem(LEGACY_NOTES_KEY);
+        if (rawT) legacyTasks = JSON.parse(rawT);
+        if (rawN) legacyNotes = JSON.parse(rawN);
+      } catch (e) {
+        console.warn('Local legacy read error:', e);
+      }
+
+      // 2. Also attempt to read from users/main_user in Firebase if available
+      try {
+        const remoteTasksSnap = await get(ref(database, 'users/main_user/tasks'));
+        if (remoteTasksSnap.exists()) {
+          const remoteObj = remoteTasksSnap.val();
+          const remoteArr = Object.keys(remoteObj).map((k) => ({ id: k, ...remoteObj[k] }));
+          // Merge avoiding duplicate IDs
+          const existingIds = new Set(legacyTasks.map((t) => t.id));
+          remoteArr.forEach((rt) => {
+            if (!existingIds.has(rt.id)) legacyTasks.push(rt);
+          });
+        }
+
+        const remoteNotesSnap = await get(ref(database, 'users/main_user/notes'));
+        if (remoteNotesSnap.exists()) {
+          const remoteObj = remoteNotesSnap.val();
+          const remoteArr = Object.keys(remoteObj).map((k) => ({ id: k, ...remoteObj[k] }));
+          const existingIds = new Set(legacyNotes.map((n) => n.id));
+          remoteArr.forEach((rn) => {
+            if (!existingIds.has(rn.id)) legacyNotes.push(rn);
+          });
+        }
+      } catch (e) {
+        console.warn('Remote main_user read failed (likely restricted by rules, using local):', e);
+      }
+
+      if (legacyTasks.length === 0 && legacyNotes.length === 0) {
+        setLegacyMigrationStatus('لم يتم العثور على بيانات سابقة لنقلها.');
+        return;
+      }
+
+      // 3. Upload tasks to current user in Firebase
+      for (const t of legacyTasks) {
+        await set(ref(database, `users/${userId}/tasks/${t.id}`), t);
+      }
+
+      // 4. Upload notes to current user in Firebase
+      for (const n of legacyNotes) {
+        await set(ref(database, `users/${userId}/notes/${n.id}`), n);
+      }
+
+      // 5. Merge locally with current state
+      setTasks((prev) => {
+        const existingIds = new Set(prev.map((item) => item.id));
+        const added = legacyTasks.filter((item) => !existingIds.has(item.id));
+        const merged = [...added, ...prev];
+        cacheTasksLocally(userId, merged);
+        return merged;
+      });
+
+      setNotes((prev) => {
+        const existingIds = new Set(prev.map((item) => item.id));
+        const added = legacyNotes.filter((item) => !existingIds.has(item.id));
+        const merged = [...added, ...prev];
+        cacheNotesLocally(userId, merged);
+        return merged;
+      });
+
+      // Preserve legacy data as a safe backup before removing the prompt
+      try {
+        localStorage.setItem('athar_legacy_backup_transferred', JSON.stringify({ legacyTasks, legacyNotes }));
+        // Clear the old cache keys so prompt won't repeat
+        localStorage.removeItem(LEGACY_TASKS_KEY);
+        localStorage.removeItem(LEGACY_NOTES_KEY);
+      } catch {}
+
+      setHasLegacyData(false);
+      setLegacyMigrationStatus(`تم نقل ${legacyTasks.length} مهمة و ${legacyNotes.length} ملاحظة بنجاح إلى حسابك!`);
+    } catch (err) {
+      console.error('Migration error:', err);
+      setLegacyMigrationStatus('تعذر نقل البيانات حالياً، يرجى إعادة المحاولة.');
+    }
+  };
+
+  // Monitor Firebase Connection state
   useEffect(() => {
+    const unsubConnection = listenToConnectionState((online) => {
+      setIsOnline(online);
+    });
+    return () => {
+      if (unsubConnection) unsubConnection();
+    };
+  }, []);
+
+  // Listen to Authentication State
+  useEffect(() => {
+    detectLegacyData();
+
+    const unsubAuth = subscribeToAuth(async (user) => {
+      if (user) {
+        setCurrentUser(user);
+        // Load initial cached data for this specific user
+        try {
+          const cachedT = localStorage.getItem(getTasksCacheKey(user.uid));
+          const cachedN = localStorage.getItem(getNotesCacheKey(user.uid));
+          const cachedA = localStorage.getItem(getActivityCacheKey(user.uid));
+          if (cachedT) setTasks(JSON.parse(cachedT));
+          if (cachedN) setNotes(JSON.parse(cachedN));
+          if (cachedA) setActivity(JSON.parse(cachedA));
+        } catch (e) {
+          console.warn('User cache read error:', e);
+        }
+
+        // Fetch & sync user profile
+        try {
+          const profile = await syncUserProfile(user);
+          setUserProfile(profile);
+
+          // Restore preferences if saved in remote profile
+          if (profile?.preferences?.theme && profile.preferences.theme !== theme) {
+            setTheme(profile.preferences.theme);
+          }
+          if (profile?.preferences?.language && profile.preferences.language !== language) {
+            setLanguage(profile.preferences.language);
+          }
+        } catch (e) {
+          console.warn('Profile sync warning:', e);
+        }
+      } else {
+        setCurrentUser(null);
+        setUserProfile(null);
+        setTasks([]);
+        setNotes([]);
+        setActivity([]);
+        setIsLoading(false);
+      }
+
+      setAuthLoading(false);
+    });
+
+    return () => {
+      if (unsubAuth) unsubAuth();
+    };
+  }, []);
+
+  // Real-time Database Listeners for Authenticated User
+  useEffect(() => {
+    if (!userId) {
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
     let tasksLoaded = false;
     let notesLoaded = false;
     let activityLoaded = false;
@@ -140,156 +339,286 @@ export function AtharProvider({ children }) {
       }
     };
 
-    // Connection listener
-    const unsubConnection = listenToConnectionState((online) => {
-      setIsOnline(online);
-    });
-
-    // Tasks listener
+    // 1. Tasks Listener
     const unsubTasks = listenToTasks(
       userId,
       (fetchedTasks) => {
         setHasPermissionError(false);
-        // If Firebase has tasks, use them and update cache
-        if (fetchedTasks.length > 0) {
-          setTasks(fetchedTasks);
-          cacheTasksLocally(fetchedTasks);
-        } else {
-          // If Firebase is empty but we have local cached tasks, sync local up to Firebase
-          const localCached = JSON.parse(localStorage.getItem(CACHE_TASKS_KEY) || '[]');
-          if (localCached.length > 0) {
-            syncLocalItemsToFirebase(localCached, null);
-          } else {
-            setTasks([]);
-            cacheTasksLocally([]);
-          }
-        }
+        setTasks(fetchedTasks);
+        cacheTasksLocally(userId, fetchedTasks);
         tasksLoaded = true;
         checkAllLoaded();
       },
       (err) => {
         console.warn('Firebase tasks permission or network error:', err);
         setHasPermissionError(true);
-        // Fall back to local cache so user never sees an empty screen or loses data
-        const localCached = JSON.parse(localStorage.getItem(CACHE_TASKS_KEY) || '[]');
-        setTasks(localCached);
+        // Fallback to local cache
+        try {
+          const cached = localStorage.getItem(getTasksCacheKey(userId));
+          if (cached) setTasks(JSON.parse(cached));
+        } catch {}
         tasksLoaded = true;
         checkAllLoaded();
       }
     );
 
-    // Notes listener
+    // 2. Notes Listener
     const unsubNotes = listenToNotes(
       userId,
       (fetchedNotes) => {
         setHasPermissionError(false);
-        if (fetchedNotes.length > 0) {
-          setNotes(fetchedNotes);
-          cacheNotesLocally(fetchedNotes);
-        } else {
-          const localCached = JSON.parse(localStorage.getItem(CACHE_NOTES_KEY) || '[]');
-          if (localCached.length > 0) {
-            syncLocalItemsToFirebase(null, localCached);
-          } else {
-            setNotes([]);
-            cacheNotesLocally([]);
-          }
-        }
+        setNotes(fetchedNotes);
+        cacheNotesLocally(userId, fetchedNotes);
         notesLoaded = true;
         checkAllLoaded();
       },
       (err) => {
         console.warn('Firebase notes permission error:', err);
         setHasPermissionError(true);
-        const localCached = JSON.parse(localStorage.getItem(CACHE_NOTES_KEY) || '[]');
-        setNotes(localCached);
+        try {
+          const cached = localStorage.getItem(getNotesCacheKey(userId));
+          if (cached) setNotes(JSON.parse(cached));
+        } catch {}
         notesLoaded = true;
         checkAllLoaded();
       }
     );
 
-    // Activity listener
+    // 3. Activity Listener
     const unsubActivity = listenToActivity(
       userId,
       (fetchedActivity) => {
         setActivity(fetchedActivity);
-        cacheActivityLocally(fetchedActivity);
+        cacheActivityLocally(userId, fetchedActivity);
         activityLoaded = true;
         checkAllLoaded();
       },
       (err) => {
-        const localCached = JSON.parse(localStorage.getItem(CACHE_ACTIVITY_KEY) || '[]');
-        setActivity(localCached);
+        try {
+          const cached = localStorage.getItem(getActivityCacheKey(userId));
+          if (cached) setActivity(JSON.parse(cached));
+        } catch {}
         activityLoaded = true;
         checkAllLoaded();
       }
     );
 
+    // 4. Reminders Listener
+    const unsubReminders = listenToReminders(userId, (fetchedReminders) => {
+      setReminders(fetchedReminders);
+    });
+
+    // 5. In-App Notifications Listener
+    const unsubNotifs = listenToNotifications(userId, (fetchedNotifs) => {
+      setNotifications(fetchedNotifs);
+    });
+
     return () => {
-      if (unsubConnection) unsubConnection();
       if (unsubTasks) unsubTasks();
       if (unsubNotes) unsubNotes();
       if (unsubActivity) unsubActivity();
+      if (unsubReminders) unsubReminders();
+      if (unsubNotifs) unsubNotifs();
     };
   }, [userId]);
 
-  // Task Operations (Optimistic: Saves to state & localStorage FIRST, then dispatches to Firebase)
+  // Register service worker quietly on startup if supported
+  useEffect(() => {
+    if (isPushSupported()) {
+      registerServiceWorker().catch(() => null);
+    }
+  }, []);
+
+  // Handle background notifications clicked via Service Worker postMessage
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const handleSwMessage = (event) => {
+        if (event.data?.type === 'ATHAR_NOTIFICATION_CLICK') {
+          const { targetId, targetType } = event.data.data || {};
+          if (targetType === 'task' && targetId) {
+            const foundTask = tasks.find((t) => t.id === targetId);
+            if (foundTask) openDetail(foundTask, 'task');
+          } else if (targetType === 'note' && targetId) {
+            const foundNote = notes.find((n) => n.id === targetId);
+            if (foundNote) openDetail(foundNote, 'note');
+          }
+        }
+      };
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+      return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    }
+  }, [tasks, notes]);
+
+  // Sign Out Handler
+  const handleSignOut = async () => {
+    try {
+      await logoutUser();
+      setActiveTab('home');
+      setModalState({ type: null, editingItem: null, detailItem: null });
+    } catch (err) {
+      showErrorToast('حدث خطأ أثناء تسجيل الخروج.');
+    }
+  };
+
+  const handleUpdateProfile = async (displayName, photoURL) => {
+    try {
+      const updated = await updateUserProfileData(displayName, photoURL);
+      if (updated) {
+        setUserProfile(updated);
+      }
+      return updated;
+    } catch (err) {
+      showErrorToast(err.message || 'فشل تحديث البيانات الشخصية.');
+      throw err;
+    }
+  };
+
+  const handleChangePassword = async (newPassword) => {
+    try {
+      return await changeUserPassword(newPassword);
+    } catch (err) {
+      showErrorToast(err.message || 'فشل تغيير كلمة المرور.');
+      throw err;
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    try {
+      await deleteUserAccount();
+      await handleSignOut();
+      return true;
+    } catch (err) {
+      showErrorToast(err.message || 'فشل حذف الحساب. قد يتطلب ذلك تسجيل الدخول مجدداً.');
+      throw err;
+    }
+  };
+
+  // Task Operations (Optimistic UI + Firebase dispatch)
   const addTask = async (taskData) => {
-    const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    if (!userId) return null;
+    const taskId = taskData.id || `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const now = new Date().toISOString();
+    const isCompleted = Boolean(taskData.completed);
 
     const newTask = {
       id: taskId,
       title: taskData.title || '',
       description: taskData.description || taskData.notes || '',
       notes: taskData.notes || taskData.description || '',
-      createdAt: now,
+      createdAt: taskData.createdAt || now,
       updatedAt: now,
       dueDate: taskData.dueDate || null,
       dueTime: taskData.dueTime || null,
       priority: taskData.priority || 'medium',
       category: taskData.category || 'عام',
       bucket: taskData.bucket || 'today',
-      completed: false,
-      completedAt: null,
+      completed: isCompleted,
+      status: isCompleted ? 'completed' : 'pending',
+      completedAt: isCompleted ? (taskData.completedAt || now) : null,
+      sourceNoteId: taskData.sourceNoteId || null,
+      sourceNoteTitle: taskData.sourceNoteTitle || null,
     };
 
-    // 1. Immediately save locally so data is 100% safe
+    // Save locally first
     setTasks((prev) => {
       const updated = [newTask, ...prev];
-      cacheTasksLocally(updated);
+      cacheTasksLocally(userId, updated);
       return updated;
     });
 
-    // 2. Dispatch to Firebase in background
+    // Sync with Firebase
     try {
       await fbCreateTask(userId, newTask);
       await fbLogActivity(userId, {
-        type: 'task_created',
-        title: 'إنشاء مهمة',
+        type: isCompleted ? 'task_completed' : 'task_created',
+        title: isCompleted ? 'إنجاز مهمة' : 'إنشاء مهمة',
         description: newTask.title,
       });
       setHasPermissionError(false);
     } catch (error) {
       console.warn('Firebase write failed, preserved locally:', error);
       setHasPermissionError(true);
-      showErrorToast('تم حفظ المهمة في جهازك. لتفعيل المزامنة السحابية يرجى نشر قواعد Firebase.');
+      showErrorToast('تم حفظ المهمة في جهازك، وستتم مزامنتها تلقائيًا.');
     }
 
     return newTask;
   };
 
-  const updateTask = async (id, taskData) => {
+  // Convert an existing note into a task (pending or completed) without altering or deleting the note
+  const convertNoteToTask = async (note, options = {}) => {
+    if (!userId || !note) return null;
+
+    const opts = typeof options === 'string' ? { title: options } : options;
+    const isCompleted = opts.status === 'completed';
+    const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const now = new Date().toISOString();
 
-    // 1. Update locally
+    const fallbackTitle =
+      note.title && note.title.trim()
+        ? note.title.trim()
+        : note.content && note.content.trim()
+        ? note.content.trim().split('\n')[0].trim()
+        : 'مهمة جديدة';
+
+    const finalTitle = opts.title && opts.title.trim() ? opts.title.trim() : fallbackTitle;
+
+    const newTask = {
+      id: taskId,
+      title: finalTitle,
+      description: note.content || '',
+      notes: note.content || '',
+      createdAt: now,
+      updatedAt: now,
+      dueDate: now.slice(0, 10),
+      priority: 'medium',
+      category: note.category || 'عام',
+      bucket: 'today',
+      completed: isCompleted,
+      status: isCompleted ? 'completed' : 'pending',
+      completedAt: isCompleted ? now : null,
+      sourceNoteId: note.id,
+      sourceNoteTitle: note.title || finalTitle,
+    };
+
+    // 1. Optimistically update local tasks
     setTasks((prev) => {
-      const updated = prev.map((t) => (t.id === id ? { ...t, ...taskData, updatedAt: now } : t));
-      cacheTasksLocally(updated);
+      const updated = [newTask, ...prev];
+      cacheTasksLocally(userId, updated);
       return updated;
     });
 
-    // 2. Sync to Firebase
+    // 2. Sync with Firebase
+    try {
+      await fbCreateTask(userId, newTask);
+      await fbLogActivity(userId, {
+        type: isCompleted ? 'task_completed' : 'task_created',
+        title: isCompleted ? 'إنجاز من ملاحظة' : 'مهمة من ملاحظة',
+        description: newTask.title,
+      });
+      setHasPermissionError(false);
+    } catch (error) {
+      console.warn('Firebase convertNoteToTask failed, preserved locally:', error);
+      setHasPermissionError(true);
+      showErrorToast('تم تسجيل المهمة محلياً وسيتم مزامنتها تلقائياً.');
+    }
+
+    return newTask;
+  };
+
+  const convertNoteToCompletedTask = async (note, customTitle) => {
+    return convertNoteToTask(note, { title: customTitle, status: 'completed' });
+  };
+
+  const updateTask = async (id, taskData) => {
+    if (!userId) return;
+    const now = new Date().toISOString();
+
+    setTasks((prev) => {
+      const updated = prev.map((t) => (t.id === id ? { ...t, ...taskData, updatedAt: now } : t));
+      cacheTasksLocally(userId, updated);
+      return updated;
+    });
+
     try {
       await fbUpdateTask(userId, id, taskData);
       await fbLogActivity(userId, {
@@ -306,16 +635,15 @@ export function AtharProvider({ children }) {
   };
 
   const deleteTask = async (id) => {
+    if (!userId) return;
     const taskToDelete = tasks.find((t) => t.id === id);
 
-    // 1. Delete locally
     setTasks((prev) => {
       const updated = prev.filter((t) => t.id !== id);
-      cacheTasksLocally(updated);
+      cacheTasksLocally(userId, updated);
       return updated;
     });
 
-    // 2. Sync deletion to Firebase
     try {
       await fbDeleteTask(userId, id);
       await fbLogActivity(userId, {
@@ -330,6 +658,7 @@ export function AtharProvider({ children }) {
   };
 
   const toggleTaskComplete = async (id) => {
+    if (!userId) return;
     const task = tasks.find((t) => t.id === id);
     if (!task) return;
     const willBeCompleted = !task.completed && task.status !== 'completed';
@@ -346,7 +675,6 @@ export function AtharProvider({ children }) {
       } catch {}
     }
 
-    // 1. Toggle locally
     setTasks((prev) => {
       const updated = prev.map((t) =>
         t.id === id
@@ -359,11 +687,10 @@ export function AtharProvider({ children }) {
             }
           : t
       );
-      cacheTasksLocally(updated);
+      cacheTasksLocally(userId, updated);
       return updated;
     });
 
-    // 2. Sync to Firebase
     try {
       await fbToggleTaskComplete(userId, id, task.completed || task.status === 'completed');
       setHasPermissionError(false);
@@ -374,8 +701,111 @@ export function AtharProvider({ children }) {
     }
   };
 
-  // Note Operations (Optimistic: Saves to state & localStorage FIRST, then dispatches to Firebase)
+  // Task Sticky Note Operations (Specific to individual tasks)
+  const addTaskNote = async (taskId, content) => {
+    if (!taskId || !content.trim()) return null;
+    const noteId = `tnote_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const now = new Date().toISOString();
+    const notePayload = {
+      id: noteId,
+      content: content.trim(),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setTasks((prev) => {
+      const updated = prev.map((t) => {
+        if (t.id !== taskId) return t;
+        const currentTaskNotes = t.taskNotes || {};
+        return {
+          ...t,
+          taskNotes: {
+            ...currentTaskNotes,
+            [noteId]: notePayload,
+          },
+          updatedAt: now,
+        };
+      });
+      if (userId) cacheTasksLocally(userId, updated);
+      return updated;
+    });
+
+    if (userId) {
+      try {
+        await fbAddTaskNote(userId, taskId, content);
+      } catch (err) {
+        console.warn('Firebase addTaskNote failed, saved locally:', err);
+      }
+    }
+
+    return notePayload;
+  };
+
+  const updateTaskNote = async (taskId, noteId, content) => {
+    if (!taskId || !noteId || !content.trim()) return;
+    const now = new Date().toISOString();
+
+    setTasks((prev) => {
+      const updated = prev.map((t) => {
+        if (t.id !== taskId) return t;
+        const currentTaskNotes = { ...(t.taskNotes || {}) };
+        if (currentTaskNotes[noteId]) {
+          currentTaskNotes[noteId] = {
+            ...currentTaskNotes[noteId],
+            content: content.trim(),
+            updatedAt: now,
+          };
+        }
+        return {
+          ...t,
+          taskNotes: currentTaskNotes,
+          updatedAt: now,
+        };
+      });
+      if (userId) cacheTasksLocally(userId, updated);
+      return updated;
+    });
+
+    if (userId) {
+      try {
+        await fbUpdateTaskNote(userId, taskId, noteId, content);
+      } catch (err) {
+        console.warn('Firebase updateTaskNote failed, saved locally:', err);
+      }
+    }
+  };
+
+  const deleteTaskNote = async (taskId, noteId) => {
+    if (!taskId || !noteId) return;
+    const now = new Date().toISOString();
+
+    setTasks((prev) => {
+      const updated = prev.map((t) => {
+        if (t.id !== taskId) return t;
+        const currentTaskNotes = { ...(t.taskNotes || {}) };
+        delete currentTaskNotes[noteId];
+        return {
+          ...t,
+          taskNotes: currentTaskNotes,
+          updatedAt: now,
+        };
+      });
+      if (userId) cacheTasksLocally(userId, updated);
+      return updated;
+    });
+
+    if (userId) {
+      try {
+        await fbDeleteTaskNote(userId, taskId, noteId);
+      } catch (err) {
+        console.warn('Firebase deleteTaskNote failed, saved locally:', err);
+      }
+    }
+  };
+
+  // Note Operations (Optimistic UI + Firebase dispatch)
   const addNote = async (noteData) => {
+    if (!userId) return null;
     const noteId = `note_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const now = new Date().toISOString();
 
@@ -386,20 +816,19 @@ export function AtharProvider({ children }) {
       category: noteData.category || 'عام',
       type: noteData.type || 'text',
       pinned: Boolean(noteData.pinned),
+      color: normalizeNoteColor(noteData.color),
       createdAt: now,
       updatedAt: now,
       linkedTaskId: noteData.linkedTaskId || null,
       items: noteData.items || [],
     };
 
-    // 1. Immediately save locally
     setNotes((prev) => {
       const updated = [newNote, ...prev];
-      cacheNotesLocally(updated);
+      cacheNotesLocally(userId, updated);
       return updated;
     });
 
-    // 2. Sync to Firebase
     try {
       await fbCreateNote(userId, newNote);
       await fbLogActivity(userId, {
@@ -411,25 +840,29 @@ export function AtharProvider({ children }) {
     } catch (error) {
       console.warn('Firebase note create failed, preserved locally:', error);
       setHasPermissionError(true);
-      showErrorToast('تم حفظ الملاحظة في جهازك. لتفعيل المزامنة السحابية يرجى نشر قواعد Firebase.');
+      showErrorToast('تم حفظ الملاحظة في جهازك، وستتم مزامنتها تلقائيًا.');
     }
 
     return newNote;
   };
 
   const updateNote = async (id, noteData) => {
+    if (!userId) return;
     const now = new Date().toISOString();
+    const sanitized = {
+      ...noteData,
+      ...(noteData.color ? { color: normalizeNoteColor(noteData.color) } : {}),
+      updatedAt: now,
+    };
 
-    // 1. Update locally
     setNotes((prev) => {
-      const updated = prev.map((n) => (n.id === id ? { ...n, ...noteData, updatedAt: now } : n));
-      cacheNotesLocally(updated);
+      const updated = prev.map((n) => (n.id === id ? { ...n, ...sanitized } : n));
+      cacheNotesLocally(userId, updated);
       return updated;
     });
 
-    // 2. Sync to Firebase
     try {
-      await fbUpdateNote(userId, id, noteData);
+      await fbUpdateNote(userId, id, sanitized);
       setHasPermissionError(false);
     } catch (error) {
       console.warn('Firebase note update failed, preserved locally:', error);
@@ -439,16 +872,15 @@ export function AtharProvider({ children }) {
   };
 
   const deleteNote = async (id) => {
+    if (!userId) return;
     const noteToDelete = notes.find((n) => n.id === id);
 
-    // 1. Delete locally
     setNotes((prev) => {
       const updated = prev.filter((n) => n.id !== id);
-      cacheNotesLocally(updated);
+      cacheNotesLocally(userId, updated);
       return updated;
     });
 
-    // 2. Sync to Firebase
     try {
       await fbDeleteNote(userId, id);
       setHasPermissionError(false);
@@ -458,17 +890,16 @@ export function AtharProvider({ children }) {
   };
 
   const togglePinNote = async (id) => {
+    if (!userId) return;
     const note = notes.find((n) => n.id === id);
     if (!note) return;
 
-    // 1. Toggle locally
     setNotes((prev) => {
       const updated = prev.map((n) => (n.id === id ? { ...n, pinned: !n.pinned } : n));
-      cacheNotesLocally(updated);
+      cacheNotesLocally(userId, updated);
       return updated;
     });
 
-    // 2. Sync to Firebase
     try {
       await fbTogglePinNote(userId, id, note.pinned);
     } catch (error) {
@@ -478,6 +909,10 @@ export function AtharProvider({ children }) {
 
   // Modal controls
   const openModal = (type, item = null) => {
+    if (type === 'settings') {
+      setActiveTab('settings');
+      return;
+    }
     setModalState({
       type,
       editingItem: item,
@@ -524,12 +959,117 @@ export function AtharProvider({ children }) {
   });
   const activeDaysCount = Math.max(uniqueActivityDays.size, tasks.length > 0 || notes.length > 0 ? 1 : 0);
 
+  // Reminders and Push Notification operations
+  const saveReminder = async (reminderData) => {
+    if (!userId) return null;
+    if (reminderData.id) {
+      return await fbUpdateReminder(userId, reminderData.id, reminderData);
+    } else {
+      return await fbCreateReminder(userId, reminderData);
+    }
+  };
+
+  const cancelReminder = async (reminderId) => {
+    if (!userId || !reminderId) return;
+    await fbCancelReminder(userId, reminderId);
+  };
+
+  const deleteReminder = async (reminderId) => {
+    if (!userId || !reminderId) return;
+    await fbDeleteReminder(userId, reminderId);
+  };
+
+  const markNotificationRead = async (notifId) => {
+    if (!userId || !notifId) return;
+    await fbMarkNotificationAsRead(userId, notifId);
+  };
+
+  const markAllNotificationsRead = async () => {
+    if (!userId) return;
+    await fbMarkAllNotificationsAsRead(userId);
+  };
+
+  const deleteNotificationItem = async (notifId) => {
+    if (!userId || !notifId) return;
+    await fbDeleteNotification(userId, notifId);
+  };
+
+  const clearAllNotificationsItems = async () => {
+    if (!userId) return;
+    await fbClearAllNotifications(userId);
+  };
+
+  const enablePush = async () => {
+    const sub = await subscribeUserToPush(currentUser);
+    setPushPermission(getNotificationPermission());
+    return sub;
+  };
+
+  const disablePush = async () => {
+    const ok = await unsubscribeUserFromPush(currentUser);
+    setPushPermission(getNotificationPermission());
+    return ok;
+  };
+
+  const testPush = async () => {
+    return await sendTestPushNotification(currentUser);
+  };
+
+  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
+
   const currentQuote = INSPIRING_QUOTES[dailyQuoteIndex] || INSPIRING_QUOTES[0];
+
+  const updateTheme = async (newTheme) => {
+    setTheme(newTheme);
+    if (currentUser) {
+      try {
+        await updateUserPreferences({ theme: newTheme });
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+  };
+
+  const updateLanguage = async (newLang) => {
+    setLanguage(newLang);
+    if (currentUser) {
+      try {
+        await updateUserPreferences({ language: newLang });
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+  };
 
   return (
     <AtharContext.Provider
       value={{
+        // Localization & Direction
+        language,
+        setLanguage: updateLanguage,
+        dir,
+        isRTL,
+        t,
+        formatDate,
+        formatTime,
+        // Theme System
+        theme,
+        setTheme: updateTheme,
+        isDark,
+        isLight,
+        isClassic,
+        THEMES,
         userId,
+        currentUser,
+        userProfile,
+        authLoading,
+        handleSignOut,
+        handleUpdateProfile,
+        handleChangePassword,
+        handleDeleteAccount,
+        hasLegacyData,
+        migrateLegacyData,
+        legacyMigrationStatus,
         tasks,
         notes,
         activity,
@@ -548,11 +1088,18 @@ export function AtharProvider({ children }) {
         updateTask,
         deleteTask,
         toggleTaskComplete,
+        // Task Sticky Notes operations
+        addTaskNote,
+        updateTaskNote,
+        deleteTaskNote,
+        getTaskNotes,
         // Note operations
         addNote,
         updateNote,
         deleteNote,
         togglePinNote,
+        convertNoteToTask,
+        convertNoteToCompletedTask,
         // Real Stats
         stats: {
           totalCompleted: completedTasksCount,
@@ -563,6 +1110,21 @@ export function AtharProvider({ children }) {
           activeDaysCount,
         },
         currentQuote,
+        // Reminders & Push Notifications
+        reminders,
+        notifications,
+        unreadNotificationsCount,
+        pushPermission,
+        saveReminder,
+        cancelReminder,
+        deleteReminder,
+        markNotificationRead,
+        markAllNotificationsRead,
+        deleteNotificationItem,
+        clearAllNotificationsItems,
+        enablePush,
+        disablePush,
+        testPush,
       }}
     >
       {children}

@@ -9,7 +9,7 @@ import EmptyState from '../common/EmptyState';
 import { TaskListSkeleton } from '../common/LoadingSkeleton';
 
 export default function TimelineView() {
-  const { tasks, isLoading, openDetail } = useAthar();
+  const { tasks, isLoading, openDetail, t, formatDate, dir, isRTL } = useAthar();
 
   // Filter only completed tasks that have completedAt recorded
   const completedTasks = useMemo(() => {
@@ -20,11 +20,10 @@ export default function TimelineView() {
   const formatTime = (isoString) => {
     try {
       const d = new Date(isoString);
-      const hours = d.getHours();
-      const minutes = d.getMinutes().toString().padStart(2, '0');
-      const ampm = hours >= 12 ? 'مساءً' : 'صباحًا';
-      const h12 = hours % 12 || 12;
-      return `${h12}:${minutes} ${ampm}`;
+      return new Intl.DateTimeFormat(isRTL ? 'ar-SA' : 'en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+      }).format(d);
     } catch {
       return '';
     }
@@ -39,28 +38,28 @@ export default function TimelineView() {
     const map = {};
     sorted.forEach((task) => {
       const d = new Date(task.completedAt);
-      const dateKey = new Intl.DateTimeFormat('ar-SA-u-ca-gregory', {
+      const dateKey = formatDate(d, {
         day: 'numeric',
         month: 'long',
         year: 'numeric',
-      }).format(d);
+      });
 
       if (!map[dateKey]) map[dateKey] = [];
       map[dateKey].push(task);
     });
 
     return map;
-  }, [completedTasks]);
+  }, [completedTasks, formatDate]);
 
   return (
-    <div className="space-y-8 max-w-4xl mx-auto pb-16 animate-fade-in">
+    <div className="space-y-8 max-w-4xl mx-auto pb-16 animate-fade-in" dir={dir}>
       {/* Header */}
       <div>
         <h1 className="font-display font-medium text-2xl text-brown-deep tracking-tight">
-          الخط الزمني
+          {t('timeline.title')}
         </h1>
         <p className="text-xs text-brown-muted font-light mt-0.5">
-          سجل المهام المكتملة مرتبة حسب وقت الإنجاز الفعلي من الأحدث إلى الأقدم.
+          {t('timeline.subtitle')}
         </p>
       </div>
 
@@ -69,13 +68,17 @@ export default function TimelineView() {
       ) : Object.keys(groupedTasks).length === 0 ? (
         <EmptyState
           type="tasks"
-          title="لا توجد مهام مكتملة بعد"
-          description="بمجرد إنجاز أي مهمة ستظهر هنا مرتبة حسب تاريخ ووقت إنجازها الفعلي."
+          title={t('timeline.emptyTitle')}
+          description={t('timeline.emptyDesc')}
         />
       ) : (
-        <div className="relative space-y-10 pr-4 sm:pr-8">
+        <div className={`relative space-y-10 ${isRTL ? 'pr-4 sm:pr-8' : 'pl-4 sm:pl-8'}`}>
           {/* Vertical Connecting Line */}
-          <div className="absolute right-7 top-4 bottom-4 w-px bg-sand-200" />
+          <div
+            className={`absolute top-4 bottom-4 w-px bg-sand-200 ${
+              isRTL ? 'right-7' : 'left-7'
+            }`}
+          />
 
           {Object.entries(groupedTasks).map(([date, items]) => (
             <div key={date} className="space-y-4 relative">
@@ -90,7 +93,7 @@ export default function TimelineView() {
               </div>
 
               {/* Event Cards under this date */}
-              <div className="space-y-3 mr-7 sm:mr-8">
+              <div className={`space-y-3 ${isRTL ? 'mr-7 sm:mr-8' : 'ml-7 sm:ml-8'}`}>
                 {items.map((task) => (
                   <div
                     key={task.id}
@@ -107,7 +110,7 @@ export default function TimelineView() {
                             {task.title}
                           </span>
                           <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-sage-soft text-sage">
-                            مهمة منجزة
+                            {t('tasks.columns.completed')}
                           </span>
                           {task.category && (
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-sand-100 text-brown-muted">
@@ -123,8 +126,14 @@ export default function TimelineView() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-xs text-brown-muted flex-shrink-0 self-start sm:self-center pr-9 sm:pr-0">
-                      <span className="text-[11px] text-brown-muted/80">تم إنجازها في</span>
+                    <div
+                      className={`flex items-center gap-1.5 text-xs text-brown-muted flex-shrink-0 self-start sm:self-center ${
+                        isRTL ? 'pr-9 sm:pr-0' : 'pl-9 sm:pl-0'
+                      }`}
+                    >
+                      <span className="text-[11px] text-brown-muted/80">
+                        {t('timeline.completedAtPrefix')}
+                      </span>
                       <div className="flex items-center gap-1 font-medium text-brown-deep">
                         <Clock className="w-3 h-3 text-sand-500" />
                         <span className="text-[11px]">{formatTime(task.completedAt)}</span>

@@ -9,14 +9,14 @@ import {
 import { useAthar } from '../../context/AtharContext';
 
 export default function MobileNav() {
-  const { activeTab, setActiveTab } = useAthar();
+  const { activeTab, setActiveTab, t } = useAthar();
 
   const navItems = [
-    { id: 'home', label: 'الرئيسية', icon: BookOpen },
-    { id: 'tasks', label: 'المهام', icon: CheckSquare },
-    { id: 'notes', label: 'الملاحظات', icon: FileText },
-    { id: 'timeline', label: 'الزمن', icon: History },
-    { id: 'insights', label: 'أثرُك', icon: BarChart3 },
+    { id: 'home', label: t('nav.home'), icon: BookOpen },
+    { id: 'tasks', label: t('nav.tasks'), icon: CheckSquare },
+    { id: 'notes', label: t('nav.notes'), icon: FileText },
+    { id: 'timeline', label: t('nav.timeline'), icon: History },
+    { id: 'insights', label: t('nav.insights'), icon: BarChart3 },
   ];
 
   return (

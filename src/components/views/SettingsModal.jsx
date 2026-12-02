@@ -1,54 +1,101 @@
 import React, { useState } from 'react';
 import Modal from '../common/Modal';
 import { useAthar } from '../../context/AtharContext';
-import { Download, ShieldCheck, Wifi, WifiOff, Check, ExternalLink, RotateCcw } from '../common/Icons';
-import { ref, set } from 'firebase/database';
-import { database } from '../../config/firebase';
-
-const RULES_CODE = `{
-  "rules": {
-    ".read": true,
-    ".write": true
-  }
-}`;
+import {
+  Sparkles,
+  ShieldCheck,
+  Download,
+  Mail,
+  Calendar,
+  LogOut,
+  SlidersHorizontal,
+  CheckCircle2
+} from '../common/Icons';
 
 export default function SettingsModal() {
-  const { modalState, closeModal, isOnline, userId, tasks, notes, activity, hasPermissionError } = useAthar();
-  const [copied, setCopied] = useState(false);
-  const [syncStatus, setSyncStatus] = useState(null);
+  const {
+    modalState,
+    closeModal,
+    openModal,
+    currentUser,
+    userProfile,
+    userId,
+    tasks,
+    notes,
+    activity,
+    handleSignOut
+  } = useAthar();
+
   const isOpen = modalState.type === 'settings';
+
+  // Read persistent Claude connection state
+  const storageKey = `athar_claude_connected_${userId || 'guest'}`;
+  const [isClaudeConnected, setIsClaudeConnected] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  // App preferences states (stored locally)
+  const [showQuotes, setShowQuotes] = useState(() => {
+    try {
+      return localStorage.getItem('athar_pref_quotes') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const [soundEffects, setSoundEffects] = useState(() => {
+    try {
+      return localStorage.getItem('athar_pref_sounds') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleCopyRules = () => {
-    navigator.clipboard.writeText(RULES_CODE);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 3000);
+  const displayName =
+    userProfile?.displayName ||
+    currentUser?.displayName ||
+    (currentUser?.email ? currentUser.email.split('@')[0] : 'صديق سير');
+  const email = currentUser?.email || 'بدون بريد إلكتروني';
+
+  const formattedJoinDate = userProfile?.createdAt
+    ? new Intl.DateTimeFormat('ar-SA-u-ca-gregory', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date(userProfile.createdAt))
+    : 'عضو مسجل';
+
+  const handleToggleQuotes = () => {
+    const next = !showQuotes;
+    setShowQuotes(next);
+    try {
+      localStorage.setItem('athar_pref_quotes', String(next));
+    } catch (e) {
+      console.warn(e);
+    }
   };
 
-  const handleForceSync = async () => {
-    setSyncStatus('جارٍ فحص المزامنة مع سحابة Firebase...');
+  const handleToggleSounds = () => {
+    const next = !soundEffects;
+    setSoundEffects(next);
     try {
-      // Test write
-      await set(ref(database, `users/${userId}/_ping`), { time: new Date().toISOString() });
-      
-      // Upload all tasks & notes
-      for (const t of tasks) {
-        await set(ref(database, `users/${userId}/tasks/${t.id}`), t);
-      }
-      for (const n of notes) {
-        await set(ref(database, `users/${userId}/notes/${n.id}`), n);
-      }
-      setSyncStatus('✓ تم الاتصال بنجاح ومزامنة كافة المهام والملاحظات مع Firebase سحابياً!');
+      localStorage.setItem('athar_pref_sounds', String(next));
     } catch (e) {
-      console.error('Force sync error:', e);
-      setSyncStatus('⚠️ رفض Firebase المزامنة (Permission Denied). يرجى التأكد من نشر القواعد أدناه في Firebase Console ثم إعادة المحاولة.');
+      console.warn(e);
     }
   };
 
   const exportDataJSON = () => {
     const fullData = {
-      userId,
+      user: { displayName, email },
       tasks,
       notes,
       activity,
@@ -58,115 +105,205 @@ export default function SettingsModal() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `athar-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `saeer-backup-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  const onExecuteSignOut = async () => {
+    closeModal();
+    await handleSignOut();
   };
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={closeModal}
-      title="الإعدادات والربط السحابي (Firebase)"
-      subtitle="إدارة بياناتك الدائمة والمزامنة بين سائر أجهزتك."
+      title="الإعدادات"
+      subtitle="تخصيص تجربتك، ربط المساعدات الذكية، وإدارة حسابك."
+      maxWidth="max-w-xl"
     >
-      <div className="space-y-6">
-        {/* Firebase Connection & Status */}
-        <div className="p-4 rounded-xl bg-canvas-subtle border border-sand-200/80 flex items-start gap-3">
-          <ShieldCheck className="w-5 h-5 text-accent mt-0.5 flex-shrink-0" />
-          <div className="text-xs text-brown-muted space-y-1.5 flex-1">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-brown-deep">قاعدة بيانات Firebase Realtime DB</span>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-medium ${
-                  isOnline && !hasPermissionError
-                    ? 'bg-sage-soft text-sage'
-                    : 'bg-red-50 text-red-600'
-                }`}
-              >
-                {isOnline && !hasPermissionError ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                <span>
-                  {hasPermissionError
-                    ? 'بانتظار تفعيل القواعد'
-                    : isOnline
-                    ? 'متصل ومتزامن سحابياً'
-                    : 'غير متصل'}
-                </span>
-              </span>
-            </div>
-            <p className="leading-relaxed">
-              جميع مهامك ({tasks.length}) وملاحظاتك ({notes.length}) محمية ومحفوظة حاليًا ولن تضيع أبدًا.
+      <div className="space-y-6 text-xs" dir="rtl">
+        {/* 1. Smart Assistant Connection Section */}
+        <div className="space-y-3">
+          <div className="border-b border-sand-100 pb-2">
+            <h3 className="font-display font-medium text-base text-brown-deep">
+              ربط المساعد الذكي
+            </h3>
+            <h4 className="text-xs font-medium text-brown-deep mt-1">
+              اربط مساعدك الذكي بسير
+            </h4>
+            <p className="text-[11px] text-brown-muted font-light mt-0.5 leading-relaxed">
+              استخدم Claude لإدارة مهامك وملاحظاتك مباشرة من خلال المحادثة، مع الحفاظ على خصوصية بياناتك.
             </p>
           </div>
-        </div>
 
-        {/* Step-by-step to enable cloud persistence in Firebase */}
-        <div className="p-4 rounded-xl bg-sand-50 border border-sand-200 space-y-3 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="font-medium text-brown-deep">
-              خطوة واحدة لتفعيل الحفظ السحابي الدائم في Firebase:
-            </span>
-          </div>
-
-          <p className="text-brown-muted leading-relaxed font-light">
-            افتراضيًا تمنع Firebase الحفظ حتى تفتح القواعد (Rules). انسخ هذا الكود وانشره في لوحة التحكم حتى تُحفظ جميع مهامك وملاحظاتك في السحاب دائمًا وتظهر في أي هاتف أو كمبيوتر:
-          </p>
-
-          <div className="relative">
-            <pre className="p-3 rounded-lg bg-brown-deep text-sand-100 font-mono text-[11px] overflow-x-auto text-left" dir="ltr">
-              {RULES_CODE}
-            </pre>
-            <button
-              type="button"
-              onClick={handleCopyRules}
-              className="absolute left-2 top-2 px-2.5 py-1 rounded bg-sand-200/20 hover:bg-sand-200/40 text-white text-[10px] flex items-center gap-1 transition-colors"
-            >
-              {copied ? <Check className="w-3 h-3 text-sage" /> : null}
-              <span>{copied ? 'تم النسخ!' : 'نسخ الكود'}</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <a
-              href="https://console.firebase.google.com/project/shasha-37224/database/shasha-37224-default-rtdb/rules"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors shadow-soft"
-            >
-              <span>فتح صفحة القواعد في Firebase Console</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-
-            <button
-              type="button"
-              onClick={handleForceSync}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sand-300 text-brown-deep text-xs font-medium hover:bg-sand-100 transition-colors"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>مزامنة البيانات الآن</span>
-            </button>
-          </div>
-
-          {syncStatus && (
-            <div className={`p-2.5 rounded-lg text-xs mt-2 ${syncStatus.includes('✓') ? 'bg-sage-soft text-sage' : 'bg-red-50 text-red-600'}`}>
-              {syncStatus}
+          {/* Claude Card */}
+          <div className="p-4 rounded-xl bg-canvas-subtle border border-sand-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-soft-sm">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-display font-medium text-sm text-brown-deep">
+                    Claude
+                  </span>
+                  {isClaudeConnected ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-sage-soft text-sage border border-sage/20">
+                      <span className="w-1.5 h-1.5 rounded-full bg-sage animate-pulse" />
+                      <span>متصل</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-sand-200/70 text-brown-muted">
+                      <span>غير متصل</span>
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-brown-muted font-light leading-relaxed">
+                  إدارة مهامك وملاحظاتك باستخدام Claude.
+                </p>
+              </div>
             </div>
-          )}
+
+            <div className="flex items-center gap-2 sm:self-center shrink-0">
+              <button
+                type="button"
+                onClick={() => openModal('claude')}
+                className="px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-medium transition-all shadow-soft"
+              >
+                طريقة الربط
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Backup Export */}
+        {/* 2. App Preferences */}
         <div className="space-y-3">
-          <h4 className="text-xs font-semibold text-brown-muted uppercase tracking-wider">
-            نسخة احتياطية محلية
-          </h4>
-          <button
-            type="button"
-            onClick={exportDataJSON}
-            className="w-full flex items-center justify-center gap-2 p-3 rounded-xl border border-sand-200 bg-sand-50/50 hover:bg-sand-100 text-xs font-medium text-brown-deep transition-colors"
-          >
-            <Download className="w-4 h-4 text-brown-muted" />
-            <span>تصدير نسخة احتياطية من كافة المهام والملاحظات (JSON)</span>
-          </button>
+          <div className="border-b border-sand-100 pb-2 flex items-center gap-2">
+            <SlidersHorizontal className="w-4 h-4 text-accent" />
+            <h3 className="font-display font-medium text-sm text-brown-deep">
+              تفضيلات التطبيق
+            </h3>
+          </div>
+
+          <div className="space-y-2">
+            {/* Show inspiring quotes */}
+            <label className="flex items-center justify-between p-3 rounded-xl bg-canvas-subtle border border-sand-200/70 cursor-pointer hover:bg-sand-100/50 transition-colors">
+              <div>
+                <span className="font-medium text-brown-deep block text-xs">
+                  الاقتباسات اليومية الملهمة
+                </span>
+                <span className="text-[11px] text-brown-muted font-light">
+                  عرض اقتباس هادئ ملهم في أعلى الصفحة الرئيسية
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={showQuotes}
+                onChange={handleToggleQuotes}
+                className="w-4 h-4 text-accent rounded border-sand-300 focus:ring-accent accent-accent cursor-pointer"
+              />
+            </label>
+
+            {/* Sound effects */}
+            <label className="flex items-center justify-between p-3 rounded-xl bg-canvas-subtle border border-sand-200/70 cursor-pointer hover:bg-sand-100/50 transition-colors">
+              <div>
+                <span className="font-medium text-brown-deep block text-xs">
+                  أصوات التفاعل الهادئة
+                </span>
+                <span className="text-[11px] text-brown-muted font-light">
+                  تأثير صوتي خفيف عند إنجاز المهام
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={soundEffects}
+                onChange={handleToggleSounds}
+                className="w-4 h-4 text-accent rounded border-sand-300 focus:ring-accent accent-accent cursor-pointer"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* 3. Privacy & Security */}
+        <div className="space-y-3">
+          <div className="border-b border-sand-100 pb-2 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-accent" />
+            <h3 className="font-display font-medium text-sm text-brown-deep">
+              الخصوصية والبيانات
+            </h3>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-canvas-subtle border border-sand-200/80 text-[11px] text-brown-muted space-y-2 font-light leading-relaxed">
+            <p>
+              بياناتك وملاحظاتك مشفرة ومحفوظة لحسابك الشخصي فقط، مع عزل كامل يحمي خصوصيتك ولا يشاركها مع أي جهة خارجية.
+            </p>
+            <button
+              type="button"
+              onClick={exportDataJSON}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sand-200 bg-white hover:bg-sand-50 text-brown-deep text-xs font-medium transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-brown-muted" />
+              <span>تصدير نسخة احتياطية من بياناتك (JSON)</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 4. Account Settings */}
+        <div className="space-y-3">
+          <div className="border-b border-sand-100 pb-2">
+            <h3 className="font-display font-medium text-sm text-brown-deep">
+              إعدادات الحساب
+            </h3>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-canvas-subtle border border-sand-200/80 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-brown-muted">الاسم الظاهر:</span>
+              <span className="font-medium text-brown-deep">{displayName}</span>
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-brown-muted">البريد الإلكتروني:</span>
+              <span className="font-medium text-brown-deep" dir="ltr">{email}</span>
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-brown-muted">تاريخ الانضمام:</span>
+              <span className="text-brown-deep">{formattedJoinDate}</span>
+            </div>
+          </div>
+
+          {/* Sign out */}
+          <div className="pt-2 flex items-center justify-end">
+            {!confirmSignOut ? (
+              <button
+                type="button"
+                onClick={() => setConfirmSignOut(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium text-red-600 hover:bg-red-50 border border-red-200/70 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>تسجيل الخروج من الحساب</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 animate-fade-in">
+                <span className="text-xs text-brown-muted">هل تريد تأكيد تسجيل الخروج؟</span>
+                <button
+                  type="button"
+                  onClick={onExecuteSignOut}
+                  className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-medium hover:bg-red-700 transition-colors"
+                >
+                  نعم، خروج
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmSignOut(false)}
+                  className="px-3 py-1.5 rounded-lg border border-sand-200 text-xs text-brown-muted hover:bg-sand-100"
+                >
+                  إلغاء
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </Modal>

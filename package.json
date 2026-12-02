@@ -1,5 +1,5 @@
 {
-  "name": "athar-app",
+  "name": "saeer-app",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",
+    "docx": "^9.5.1",
+    "file-saver": "^2.0.5",
     "firebase": "^12.19.0",
     "lucide-react": "^1.16.0",
     "react": "^18.3.1",

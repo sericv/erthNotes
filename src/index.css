@@ -3,16 +3,133 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* 1. Classic Theme (Default Saeer Warm Sand & Terracotta) */
+  :root,
+  [data-theme="classic"] {
     color-scheme: light;
+    --color-canvas: 250 248 245;
+    --color-canvas-subtle: 244 239 234;
+    --color-canvas-muted: 235 228 220;
+    --color-canvas-elevated: 255 255 255;
+    --color-canvas-dark: 28 25 23;
+
+    --color-sand-50: 253 251 249;
+    --color-sand-100: 247 243 238;
+    --color-sand-200: 238 230 220;
+    --color-sand-300: 224 212 197;
+    --color-sand-400: 199 181 160;
+    --color-sand-500: 169 148 125;
+    --color-sand-600: 138 117 96;
+    --color-sand-700: 108 90 72;
+    --color-sand-800: 77 62 50;
+    --color-sand-900: 47 38 30;
+
+    --color-brown-soft: 168 146 121;
+    --color-brown-muted: 124 107 88;
+    --color-brown-deep: 61 52 44;
+    --color-brown-espresso: 35 30 26;
+
+    --color-accent: 163 104 78;
+    --color-accent-hover: 142 87 64;
+    --color-accent-soft: 244 236 231;
+    --color-accent-border: 232 210 199;
+
+    --color-sage: 110 130 112;
+    --color-sage-soft: 237 241 238;
+    --color-sage-border: 208 221 210;
   }
 
+  /* 2. Light Theme (Crisp, Pure Minimalist White) */
+  [data-theme="light"] {
+    color-scheme: light;
+    --color-canvas: 255 255 255;
+    --color-canvas-subtle: 248 249 250;
+    --color-canvas-muted: 241 243 245;
+    --color-canvas-elevated: 255 255 255;
+    --color-canvas-dark: 15 23 42;
+
+    --color-sand-50: 250 250 250;
+    --color-sand-100: 241 245 249;
+    --color-sand-200: 226 232 240;
+    --color-sand-300: 203 213 225;
+    --color-sand-400: 148 163 184;
+    --color-sand-500: 100 116 139;
+    --color-sand-600: 71 85 105;
+    --color-sand-700: 51 65 85;
+    --color-sand-800: 30 41 59;
+    --color-sand-900: 15 23 42;
+
+    --color-brown-soft: 100 116 139;
+    --color-brown-muted: 71 85 105;
+    --color-brown-deep: 15 23 42;
+    --color-brown-espresso: 2 6 23;
+
+    --color-accent: 37 99 235;
+    --color-accent-hover: 29 78 216;
+    --color-accent-soft: 239 246 255;
+    --color-accent-border: 191 219 254;
+
+    --color-sage: 16 185 129;
+    --color-sage-soft: 236 253 245;
+    --color-sage-border: 167 243 208;
+  }
+
+  /* 3. Dark Theme (True Deep Charcoal & Obsidian) */
+  html.dark,
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --color-canvas: 18 18 20;
+    --color-canvas-subtle: 24 24 27;
+    --color-canvas-muted: 39 39 42;
+    --color-canvas-elevated: 30 30 34;
+    --color-canvas-dark: 9 9 11;
+
+    --color-sand-50: 24 24 27;
+    --color-sand-100: 39 39 42;
+    --color-sand-200: 63 63 70;
+    --color-sand-300: 82 82 91;
+    --color-sand-400: 113 113 122;
+    --color-sand-500: 161 161 170;
+    --color-sand-600: 212 212 216;
+    --color-sand-700: 228 228 231;
+    --color-sand-800: 244 244 245;
+    --color-sand-900: 250 250 250;
+
+    --color-brown-soft: 161 161 170;
+    --color-brown-muted: 161 161 170;
+    --color-brown-deep: 244 244 245;
+    --color-brown-espresso: 250 250 250;
+
+    --color-accent: 224 122 95;
+    --color-accent-hover: 242 140 114;
+    --color-accent-soft: 45 30 24;
+    --color-accent-border: 82 49 38;
+
+    --color-sage: 82 183 136;
+    --color-sage-soft: 22 43 32;
+    --color-sage-border: 35 78 55;
+  }
+
+  html,
   body {
-    background-color: #FAF8F5;
-    color: #2C2520;
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: rgb(var(--color-canvas));
+    color: rgb(var(--color-brown-espresso));
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  #root {
+    height: 100%;
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
   }
 
   /* Custom subtle scrollbar */
@@ -26,12 +143,12 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #E0D4C5;
+    background: rgb(var(--color-sand-300));
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #C7B5A0;
+    background: rgb(var(--color-sand-400));
   }
 }
 
@@ -73,6 +190,17 @@
 
 .animate-scale-in {
   animation: scale-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Subtle feedback when note is converted to task */
+@keyframes note-success-pulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.02); }
+  100% { transform: scale(1); }
+}
+
+.animate-note-pulse {
+  animation: note-success-pulse 0.35s ease-out;
 }
 
 /* Journal paper effect */

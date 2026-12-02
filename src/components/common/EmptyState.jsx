@@ -1,13 +1,19 @@
 import React from 'react';
 import { EmptyTasksArt, EmptyNotesArt, Plus } from './Icons';
+import { useAthar } from '../../context/AtharContext';
 
 export default function EmptyState({
   type = 'notes',
-  title = 'لا توجد عناصر هنا بعد',
-  description = 'ابدأ بتدوين أول فكرة أو خطوة ترغب في الاحتفاظ بها.',
+  title,
+  description,
   actionText,
-  onAction
+  onAction,
 }) {
+  const { t } = useAthar();
+
+  const defaultTitle = type === 'tasks' ? t('tasks.emptyColumnPending') : t('notes.emptyTitle');
+  const defaultDesc = type === 'tasks' ? t('tasks.columns.dragHint') : t('notes.emptyDesc');
+
   const renderIllustration = () => {
     switch (type) {
       case 'tasks':
@@ -24,10 +30,10 @@ export default function EmptyState({
         {renderIllustration()}
       </div>
       <h4 className="font-display font-medium text-base text-brown-deep mb-2">
-        {title}
+        {title || defaultTitle}
       </h4>
       <p className="text-xs text-brown-muted leading-relaxed mb-6 font-light">
-        {description}
+        {description || defaultDesc}
       </p>
       {actionText && onAction && (
         <button

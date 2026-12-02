@@ -1,51 +1,61 @@
 /** @type {import('tailwindcss').Config} */
+function withOpacity(variableName) {
+  return ({ opacityValue }) => {
+    if (opacityValue !== undefined) {
+      return `rgb(var(${variableName}) / ${opacityValue})`;
+    }
+    return `rgb(var(${variableName}))`;
+  };
+}
+
 export default {
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
+  darkMode: 'class',
   theme: {
     extend: {
       colors: {
         canvas: {
-          DEFAULT: '#FAF8F5',   // Off-white / Warm Ivory
-          subtle: '#F4EFEA',    // Warm Beige background
-          muted: '#EBE4DC',     // Soft Sand surface
-          elevated: '#FFFFFF',  // Pure soft paper white
-          dark: '#1C1917',
+          DEFAULT: withOpacity('--color-canvas'),
+          subtle: withOpacity('--color-canvas-subtle'),
+          muted: withOpacity('--color-canvas-muted'),
+          elevated: withOpacity('--color-canvas-elevated'),
+          dark: withOpacity('--color-canvas-dark'),
         },
         sand: {
-          50: '#FDFBF9',
-          100: '#F7F3EE',
-          200: '#EEE6DC',
-          300: '#E0D4C5',
-          400: '#C7B5A0',
-          500: '#A9947D',
-          600: '#8A7560',
-          700: '#6C5A48',
-          800: '#4D3E32',
-          900: '#2F261E',
+          50: withOpacity('--color-sand-50'),
+          100: withOpacity('--color-sand-100'),
+          200: withOpacity('--color-sand-200'),
+          300: withOpacity('--color-sand-300'),
+          400: withOpacity('--color-sand-400'),
+          500: withOpacity('--color-sand-500'),
+          600: withOpacity('--color-sand-600'),
+          700: withOpacity('--color-sand-700'),
+          800: withOpacity('--color-sand-800'),
+          900: withOpacity('--color-sand-900'),
         },
         brown: {
-          soft: '#A89279',
-          muted: '#7C6B58',
-          deep: '#3D342C',
-          espresso: '#231E1A',
+          soft: withOpacity('--color-brown-soft'),
+          muted: withOpacity('--color-brown-muted'),
+          deep: withOpacity('--color-brown-deep'),
+          espresso: withOpacity('--color-brown-espresso'),
         },
         accent: {
-          DEFAULT: '#A3684E',   // Warm Terracotta / Clay - tasteful single accent
-          hover: '#8E5740',
-          soft: '#F4ECE7',
-          border: '#E8D2C7',
+          DEFAULT: withOpacity('--color-accent'),
+          hover: withOpacity('--color-accent-hover'),
+          soft: withOpacity('--color-accent-soft'),
+          border: withOpacity('--color-accent-border'),
         },
         sage: {
-          DEFAULT: '#6E8270',   // Gentle olive/sage for completed tasks or calm tags
-          soft: '#EDF1EE',
-          border: '#D0DDD2',
+          DEFAULT: withOpacity('--color-sage'),
+          soft: withOpacity('--color-sage-soft'),
+          border: withOpacity('--color-sage-border'),
         }
       },
       fontFamily: {
-        sans: ['"IBM Plex Sans Arabic"', '"Alexandria"', 'system-ui', 'sans-serif'],
+        sans: ['"IBM Plex Sans Arabic"', '"Inter"', 'system-ui', 'sans-serif'],
         display: ['"Alexandria"', '"IBM Plex Sans Arabic"', 'sans-serif'],
       },
       boxShadow: {
