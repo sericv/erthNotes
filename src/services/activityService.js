@@ -1,5 +1,6 @@
 import { ref, push, onValue, query, limitToLast } from 'firebase/database';
 import { database } from '../config/firebase';
+import { getLocalDateKey } from '../utils/dateUtils';
 
 /**
  * Listen to real-time changes in user's activity log
@@ -41,8 +42,8 @@ export async function logActivity(userId, { type, title, description }) {
       title,
       description: description || '',
       createdAt: now.toISOString(),
-      date: now.toISOString().split('T')[0],
-      time: now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      date: getLocalDateKey(now),
+      time: now.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' }),
     };
     await push(activityRef, payload);
     return payload;

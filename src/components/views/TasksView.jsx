@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import confetti from 'canvas-confetti';
+import { getLocalDateKey, getOffsetLocalDateKey } from '../../utils/dateUtils';
 import {
   CheckCircle2,
   Clock,
@@ -146,13 +147,10 @@ export default function TasksView() {
     };
   }, [activeMenuTaskId]);
 
-  // Reference dates for filters
+  // Reference dates for filters (local timezone)
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
-
-  const tomorrowDate = new Date(now);
-  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-  const tomorrowStr = tomorrowDate.toISOString().slice(0, 10);
+  const todayStr = getLocalDateKey(now);
+  const tomorrowStr = getOffsetLocalDateKey(1);
 
   const endOfWeek = new Date(now);
   endOfWeek.setDate(endOfWeek.getDate() + 7);

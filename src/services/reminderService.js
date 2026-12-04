@@ -188,18 +188,41 @@ export async function updateReminder(userId, reminderId, updates) {
   };
   await update(userReminderRef, payload);
 
-  // Also update queue if dueAt changed and still scheduled
-  if (updates.dueAt || updates.title || updates.body) {
-    const queueRef = ref(database, `reminders_queue/${reminderId}`);
-    if (updates.status === 'cancelled' || updates.status === 'sent') {
-      await remove(queueRef).catch(() => null);
-    } else {
-      const queueUpdates = { updatedAt: now };
-      if (updates.dueAt) queueUpdates.dueAt = updates.dueAt;
-      if (updates.title) queueUpdates.title = updates.title;
-      if (updates.body) queueUpdates.body = updates.body;
-      await update(queueRef, queueUpdates).catch(() => null);
-    }
+  // Keep reminders_queue and Worker synchronized for status or content updates
+  const queueRef = ref(database, `reminders_queue/${reminderId}`);
+  if (updates.status === 'cancelled' || updates.status === 'sent') {
+    await remove(queueRef).catch(() => null);
+    try {
+      const user = auth.currentUser;
+      if (user) {
+        const idToken = await user.getIdToken();
+        fetch(`${WORKER_BASE_URL}/api/reminders/${reminderId}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${idToken}` },
+        }).catch(() => null);
+      }
+    } catch {}
+  } else if (updates.dueAt || updates.title || updates.body || updates.status === 'scheduled') {
+    const queueUpdates = { updatedAt: now, userId };
+    if (updates.dueAt) queueUpdates.dueAt = updates.dueAt;
+    if (updates.title) queueUpdates.title = updates.title;
+    if (updates.body) queueUpdates.body = updates.body;
+    if (updates.status) queueUpdates.status = updates.status;
+    await update(queueRef, queueUpdates).catch(() => null);
+    try {
+      const user = auth.currentUser;
+      if (user) {
+        const idToken = await user.getIdToken();
+        fetch(`${WORKER_BASE_URL}/api/reminders/${reminderId}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify(payload),
+        }).catch(() => null);
+      }
+    } catch {}
   }
 
   return payload;
@@ -247,6 +270,18 @@ export async function deleteReminder(userId, reminderId) {
 
   const queueRef = ref(database, `reminders_queue/${reminderId}`);
   await remove(queueRef).catch(() => null);
+
+  // Notify worker so deleted reminder is cleaned server-side as well
+  try {
+    const user = auth.currentUser;
+    if (user) {
+      const idToken = await user.getIdToken();
+      fetch(`${WORKER_BASE_URL}/api/reminders/${reminderId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${idToken}` },
+      }).catch(() => null);
+    }
+  } catch {}
 }
 
 /**

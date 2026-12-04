@@ -2,42 +2,50 @@
   "rules": {
     "users": {
       "$userId": {
-        ".read": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
-        ".write": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
+        ".read": "auth != null && auth.uid === $userId",
+        ".write": "auth != null && auth.uid === $userId",
         "tasks": {
-          ".indexOn": ["createdAt", "bucket", "priority", "completed"]
+          ".indexOn": ["createdAt", "bucket", "priority", "completed", "dueDate", "parentId"]
         },
         "notes": {
-          ".indexOn": ["createdAt", "updatedAt", "pinned"]
+          ".indexOn": ["createdAt", "updatedAt", "pinned", "linkedTaskId"]
         },
         "activity": {
           ".indexOn": ["createdAt"]
         },
         "push_subscriptions": {
-          ".read": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
-          ".write": "auth != null && (auth.uid === $userId || $userId === 'main_user')"
+          ".read": "auth != null && auth.uid === $userId",
+          ".write": "auth != null && auth.uid === $userId"
         },
         "reminders": {
-          ".read": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
-          ".write": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
+          ".read": "auth != null && auth.uid === $userId",
+          ".write": "auth != null && auth.uid === $userId",
           ".indexOn": ["dueAt", "status", "targetId"]
         },
         "notifications": {
-          ".read": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
-          ".write": "auth != null && (auth.uid === $userId || $userId === 'main_user')",
+          ".read": "auth != null && auth.uid === $userId",
+          ".write": "auth != null && auth.uid === $userId",
           ".indexOn": ["createdAt", "read"]
         }
       }
     },
     "reminders_queue": {
-      ".read": true,
-      ".write": true,
-      ".indexOn": ["dueAt", "userId"]
+      ".read": false,
+      ".write": false,
+      ".indexOn": ["dueAt", "userId"],
+      "$reminderId": {
+        ".read": "auth != null && data.child('userId').val() === auth.uid",
+        ".write": "auth != null && ((newData.exists() && newData.child('userId').val() === auth.uid && (!data.exists() || data.child('userId').val() === auth.uid)) || (!newData.exists() && data.exists() && data.child('userId').val() === auth.uid))"
+      }
+    },
+    "oauth": {
+      ".read": false,
+      ".write": false
     },
     "userWorkspaces": {
       "$userId": {
         ".read": "auth != null && auth.uid === $userId",
-        ".write": "auth != null"
+        ".write": "auth != null && auth.uid === $userId"
       }
     },
     "workspaces": {
@@ -50,21 +58,21 @@
       "$workspaceId": {
         ".read": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()",
         "$memberUid": {
-          ".write": "auth != null && (auth.uid === $memberUid || root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'owner' || root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'admin')"
+          ".write": "auth != null && (root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'owner' || root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'admin' || (auth.uid === $memberUid && !newData.exists()))"
         }
       }
     },
     "workspaceInvitations": {
       "$inviteCode": {
         ".read": "auth != null",
-        ".write": "auth != null"
+        ".write": "auth != null && (newData.exists() ? (root.child('workspaceMembers').child(newData.child('workspaceId').val()).child(auth.uid).child('role').val() === 'owner' || root.child('workspaceMembers').child(newData.child('workspaceId').val()).child(auth.uid).child('role').val() === 'admin') : (root.child('workspaceMembers').child(data.child('workspaceId').val()).child(auth.uid).child('role').val() === 'owner' || root.child('workspaceMembers').child(data.child('workspaceId').val()).child(auth.uid).child('role').val() === 'admin'))"
       }
     },
     "workspaceJoinRequests": {
       "$workspaceId": {
         ".read": "auth != null && (root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists() || data.child(auth.uid).exists())",
         "$requestId": {
-          ".write": "auth != null"
+          ".write": "auth != null && ($requestId === auth.uid || root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'owner' || root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() === 'admin')"
         }
       }
     },
@@ -73,7 +81,7 @@
         ".read": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()",
         ".indexOn": ["status", "priority", "assignedTo", "dueDate", "createdAt"],
         "$taskId": {
-          ".write": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()"
+          ".write": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists() && root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() !== 'viewer'"
         }
       }
     },
@@ -82,7 +90,7 @@
         ".read": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()",
         ".indexOn": ["updatedAt", "createdAt"],
         "$noteId": {
-          ".write": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists()"
+          ".write": "auth != null && root.child('workspaceMembers').child($workspaceId).child(auth.uid).exists() && root.child('workspaceMembers').child($workspaceId).child(auth.uid).child('role').val() !== 'viewer'"
         }
       }
     },

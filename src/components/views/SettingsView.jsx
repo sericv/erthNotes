@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { auth } from '../../config/firebase';
+import { WORKER_BASE_URL } from '../../services/pushNotificationService';
 import {
   ArrowRight,
   ArrowLeft,
@@ -63,8 +65,38 @@ export default function SettingsView() {
   const initialLetter = displayName.trim().charAt(0).toUpperCase();
 
   // Active Sub-Dialog State
-  // null | 'profile' | 'security' | 'notifications' | 'appearance' | 'tasks' | 'calendar' | 'language' | 'about' | 'help' | 'privacy' | 'deleteAccount'
+  // null | 'profile' | 'security' | 'notifications' | 'appearance' | 'tasks' | 'calendar' | 'language' | 'about' | 'help' | 'privacy' | 'alexa' | 'deleteAccount'
   const [activeDialog, setActiveDialog] = useState(null);
+  const [isUnlinkingAlexa, setIsUnlinkingAlexa] = useState(false);
+  const [alexaStatusMsg, setAlexaStatusMsg] = useState('');
+
+  const handleUnlinkAlexa = async () => {
+    setAlexaStatusMsg('');
+    setIsUnlinkingAlexa(true);
+    try {
+      const user = auth.currentUser;
+      if (!user) throw new Error('يرجى تسجيل الدخول أولاً.');
+      const idToken = await user.getIdToken(true);
+      const res = await fetch(`${WORKER_BASE_URL}/api/alexa/unlink`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'تعذر إلغاء الربط.');
+      setAlexaStatusMsg(
+        language === 'en'
+          ? 'Alexa access tokens revoked successfully.'
+          : 'تم إلغاء ربط مساعد سير (Alexa) وإبطال رموز الوصول بنجاح.'
+      );
+    } catch (err) {
+      setAlexaStatusMsg(err.message || 'حدث خطأ أثناء إلغاء الربط.');
+    } finally {
+      setIsUnlinkingAlexa(false);
+    }
+  };
 
   // Success Toast state
   const [toastMessage, setToastMessage] = useState(null);
@@ -591,6 +623,35 @@ export default function SettingsView() {
                 </span>
                 <span className="text-[11px] text-brown-muted font-light">
                   {t('settings.helpDesc')}
+                </span>
+              </div>
+            </div>
+            <ChevronLeft className={`w-4 h-4 text-sand-400 group-hover:text-brown-deep transition-all ${isRTL ? 'group-hover:-translate-x-1' : 'rotate-180 group-hover:translate-x-1'}`} />
+          </button>
+
+          {/* Amazon Alexa (مساعد سير) */}
+          <button
+            type="button"
+            onClick={() => {
+              setAlexaStatusMsg('');
+              setActiveDialog('alexa');
+            }}
+            className={`w-full p-4 flex items-center justify-between hover:bg-sand-50/70 transition-colors group ${
+              isRTL ? 'text-right' : 'text-left'
+            }`}
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-xl bg-accent-soft/70 flex items-center justify-center text-accent shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div>
+                <span className="text-xs sm:text-sm font-medium text-brown-deep block group-hover:text-accent transition-colors">
+                  {language === 'en' ? 'Amazon Alexa (SAIR Assistant)' : 'مساعد سير الصوتي (Amazon Alexa)'}
+                </span>
+                <span className="text-[11px] text-brown-muted font-light">
+                  {language === 'en'
+                    ? 'Voice commands on Echo & account unlinking'
+                    : 'الأوامر الصوتية على Echo وإدارة ربط الحساب'}
                 </span>
               </div>
             </div>
@@ -1276,6 +1337,63 @@ export default function SettingsView() {
               className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-medium transition-all shadow-soft disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {isDeletingAccount ? t('settings.dialogs.deleteAccount.deleting') : t('settings.dialogs.deleteAccount.confirmButton')}
+            </button>
+          </div>
+        </div>
+      </Modal>
+      {/* 12. Modal: مساعد سير الصوتي (Amazon Alexa) */}
+      <Modal
+        isOpen={activeDialog === 'alexa'}
+        onClose={() => setActiveDialog(null)}
+        title={language === 'en' ? 'Amazon Alexa — SAIR Assistant' : 'مساعد سير الصوتي (Amazon Alexa)'}
+        subtitle={
+          language === 'en'
+            ? 'Manage tasks, notes, and reminders by voice'
+            : 'أدر مهامك وملاحظاتك وتذكيراتك صوتياً عبر جهاز Echo'
+        }
+      >
+        <div className="space-y-4 text-xs" dir={dir}>
+          <div className="p-3.5 rounded-xl bg-sand-50 border border-sand-200/80 space-y-2">
+            <p className="font-semibold text-brown-deep">
+              {language === 'en' ? 'Try saying to Echo:' : 'أمثلة لأوامر صوتية على جهاز Echo:'}
+            </p>
+            <ul className="space-y-1 text-[11px] text-brown-muted list-disc list-inside">
+              <li>يا مساعد سير، وش مهامي اليوم؟</li>
+              <li>وش عندي مهام متأخرة؟</li>
+              <li>أضف مهمة بعنوان مراجعة التقرير</li>
+              <li>خلصت مهمة مراجعة التقرير</li>
+              <li>ذكرني بكرة الساعة التاسعة بمراجعة التقرير</li>
+              <li>عطِني ملخص يومي</li>
+            </ul>
+          </div>
+
+          {alexaStatusMsg && (
+            <div className="p-3 rounded-xl bg-accent-soft/60 text-brown-deep text-[11px]">
+              {alexaStatusMsg}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-sand-100">
+            <button
+              type="button"
+              disabled={isUnlinkingAlexa}
+              onClick={handleUnlinkAlexa}
+              className="px-4 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              {isUnlinkingAlexa
+                ? language === 'en'
+                  ? 'Revoking...'
+                  : 'جاري إلغاء الربط...'
+                : language === 'en'
+                  ? 'Unlink Alexa Account'
+                  : 'إلغاء ربط حساب Alexa'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveDialog(null)}
+              className="px-4 py-2 rounded-xl bg-accent text-white text-xs font-medium hover:bg-accent/90"
+            >
+              {t('common.close') || 'إغلاق'}
             </button>
           </div>
         </div>

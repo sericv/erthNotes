@@ -83,7 +83,16 @@ export async function syncUserProfile(user, additionalData = {}) {
       ...additionalData
     };
 
-    await set(profileRef, profileData);
+    // Preserve existing nested preferences (theme, language, timezone, etc.)
+    if (existing?.preferences) {
+      profileData.preferences = {
+        timezone: 'Asia/Riyadh',
+        ...existing.preferences,
+        ...(additionalData.preferences || {}),
+      };
+    }
+
+    await update(profileRef, profileData);
     return profileData;
   } catch (error) {
     console.warn('Could not sync user profile to database:', error);
@@ -222,11 +231,39 @@ export async function changeUserPassword(newPassword) {
 }
 
 /**
- * Delete current user account and clean up database records
+ * Delete current user account and clean up database records safely.
+ * Guards against partial data wipe if Firebase requires recent re-authentication.
  */
 export async function deleteUserAccount() {
   if (!auth.currentUser) throw new Error('لا يوجد مستخدم مسجل حالياً.');
-  const uid = auth.currentUser.uid;
+  const user = auth.currentUser;
+  const uid = user.uid;
+
+  // Guard: Firebase deleteUser requires a recent sign-in (~5 minutes).
+  // Avoid wiping RTDB data if the auth session is too old and deleteUser is likely to fail.
+  const lastSignInMs = user.metadata?.lastSignInTime
+    ? new Date(user.metadata.lastSignInTime).getTime()
+    : 0;
+  if (lastSignInMs && Date.now() - lastSignInMs > 5 * 60 * 1000) {
+    const err = new Error('لحماية حسابك، يرجى تسجيل الخروج وإعادة تسجيل الدخول قبل حذف الحساب.');
+    err.code = 'auth/requires-recent-login';
+    throw err;
+  }
+
+  // Clean up scheduled reminders from reminders_queue owned by this user
+  try {
+    const remindersSnap = await get(ref(database, `users/${uid}/reminders`));
+    if (remindersSnap.exists()) {
+      const remindersObj = remindersSnap.val() || {};
+      await Promise.all(
+        Object.keys(remindersObj).map((remId) =>
+          remove(ref(database, `reminders_queue/${remId}`)).catch(() => null)
+        )
+      );
+    }
+  } catch (e) {
+    console.warn('Could not clean reminders_queue before account deletion:', e);
+  }
 
   try {
     const userRef = ref(database, `users/${uid}`);
@@ -235,6 +272,6 @@ export async function deleteUserAccount() {
     console.warn('Could not remove database record before account deletion:', e);
   }
 
-  await deleteUser(auth.currentUser);
+  await deleteUser(user);
   return true;
 }

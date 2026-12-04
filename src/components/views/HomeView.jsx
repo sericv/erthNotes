@@ -15,6 +15,7 @@ import { useAthar } from '../../context/AtharContext';
 import { TaskListSkeleton, NotesGridSkeleton } from '../common/LoadingSkeleton';
 import { getNoteColorMeta } from '../../data/noteColors';
 import { isSubtask } from '../../utils/taskHierarchy';
+import { getLocalDateKey } from '../../utils/dateUtils';
 
 export default function HomeView() {
   const {
@@ -40,7 +41,7 @@ export default function HomeView() {
     currentUser?.displayName ||
     (currentUser?.email ? currentUser.email.split('@')[0] : t('home.defaultFriend'));
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getLocalDateKey(new Date());
 
   // Formatted localized date
   const todayFormattedDate = formatDate(new Date(), {

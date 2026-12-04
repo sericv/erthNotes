@@ -13,11 +13,11 @@
  * back to dueDate, then createdAt, so legacy records are never silently dropped.
  */
 
+import { extractDateKey } from './dateUtils.js';
+
 function dateKey(task) {
   const raw = task.completedAt || task.dueDate || task.createdAt;
-  if (!raw) return null;
-  // Normalise to yyyy-mm-dd (local calendar day of the stored ISO string).
-  return String(raw).slice(0, 10);
+  return extractDateKey(raw);
 }
 
 /**

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import confetti from 'canvas-confetti';
 import { database } from '../config/firebase';
 import { ref, set, get } from 'firebase/database';
+import { getLocalDateKey, extractDateKey } from '../utils/dateUtils';
 import {
   listenToTasks,
   createTask as fbCreateTask,
@@ -326,6 +327,8 @@ export function AtharProvider({ children }) {
         setTasks([]);
         setNotes([]);
         setActivity([]);
+        setReminders([]);
+        setNotifications([]);
         setIsLoading(false);
       }
 
@@ -724,7 +727,7 @@ export function AtharProvider({ children }) {
       notes: note.content || '',
       createdAt: now,
       updatedAt: now,
-      dueDate: now.slice(0, 10),
+      dueDate: getLocalDateKey(new Date()),
       priority: 'medium',
       category: note.category || 'عام',
       bucket: 'today',
@@ -1205,12 +1208,12 @@ export function AtharProvider({ children }) {
   const completedTasksCount = separatedStats.completedTopLevel;
   const pendingTasksCount = separatedStats.pendingTopLevel;
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getLocalDateKey(new Date());
   const todayTasks = tasks.filter((t) => {
     if (isSubtask(t)) return false;
     if (t.bucket === 'today') return true;
     if (t.dueDate) {
-      return t.dueDate.startsWith(todayStr);
+      return extractDateKey(t.dueDate) === todayStr;
     }
     return false;
   });
@@ -1220,8 +1223,8 @@ export function AtharProvider({ children }) {
 
   const uniqueActivityDays = new Set();
   tasks.forEach((t) => {
-    if (t.completedAt) uniqueActivityDays.add(t.completedAt.slice(0, 10));
-    else if (t.createdAt) uniqueActivityDays.add(t.createdAt.slice(0, 10));
+    if (t.completedAt) uniqueActivityDays.add(extractDateKey(t.completedAt));
+    else if (t.createdAt) uniqueActivityDays.add(extractDateKey(t.createdAt));
   });
   const activeDaysCount = Math.max(uniqueActivityDays.size, tasks.length > 0 || notes.length > 0 ? 1 : 0);
 

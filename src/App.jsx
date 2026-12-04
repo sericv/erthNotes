@@ -22,6 +22,7 @@ import CommandSearch from './components/search/CommandSearch';
 import DetailModal from './components/common/DetailModal';
 import SettingsModal from './components/views/SettingsModal';
 import ProfileModal from './components/auth/ProfileModal';
+import AlexaAuthorizeView from './components/auth/AlexaAuthorizeView';
 import ClaudeConnectModal from './components/common/ClaudeConnectModal';
 import RemindersModal from './components/notifications/RemindersModal';
 import { SaeerLogo } from './components/common/Icons';
@@ -29,9 +30,21 @@ import IntroScreen from './components/common/IntroScreen';
 
 function MainAppContent() {
   const { activeTab, currentUser, authLoading, dir } = useAthar();
+  const isAlexaOAuthRoute =
+    typeof window !== 'undefined' &&
+    (window.location.pathname === '/oauth/alexa' || window.location.pathname === '/oauth/authorize');
+
   const [introFinished, setIntroFinished] = React.useState(() => {
     return typeof sessionStorage !== 'undefined' && sessionStorage.getItem('athar_intro_seen') === 'true' && !authLoading;
   });
+
+  // 0. OAuth 2.0 Consent Route for Amazon Alexa Account Linking
+  if (isAlexaOAuthRoute) {
+    if (authLoading) {
+      return <IntroScreen authLoading={authLoading} onFinished={() => {}} />;
+    }
+    return <AlexaAuthorizeView />;
+  }
 
   // 1. Serene Opening / Loading Intro Screen
   if (!introFinished || authLoading) {

@@ -1,0 +1,379 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "مساعد سير",
+      "types": [
+        {
+          "name": "PriorityType",
+          "values": [
+            {
+              "id": "high",
+              "name": {
+                "value": "عالية",
+                "synonyms": ["مهمة", "مهمه", "عاجلة", "عاجله", "قصوى", "عالي"]
+              }
+            },
+            {
+              "id": "medium",
+              "name": {
+                "value": "متوسطة",
+                "synonyms": ["عادية", "عاديه", "متوسطه", "متوسط"]
+              }
+            },
+            {
+              "id": "low",
+              "name": {
+                "value": "منخفضة",
+                "synonyms": ["بسيطة", "بسيطه", "قليلة", "منخفضه", "منخفض"]
+              }
+            }
+          ]
+        }
+      ],
+      "intents": [
+        {
+          "name": "GetTodayTasksIntent",
+          "slots": [],
+          "samples": [
+            "وش مهامي اليوم",
+            "ايش مهامي اليوم",
+            "مهامي اليوم",
+            "وش عندي اليوم",
+            "اعطني مهام اليوم",
+            "اقرأ مهام اليوم",
+            "ما هي مهامي اليوم",
+            "وش باقي لي اليوم"
+          ]
+        },
+        {
+          "name": "GetOverdueTasksIntent",
+          "slots": [],
+          "samples": [
+            "وش عندي مهام متأخرة",
+            "وش المهام المتأخرة",
+            "عندي مهام متأخرة",
+            "مهامي المتأخرة",
+            "ايش المهام المتأخرة",
+            "اقرأ المهام المتأخرة"
+          ]
+        },
+        {
+          "name": "GetUpcomingTasksIntent",
+          "slots": [],
+          "samples": [
+            "وش أقرب مهمة عندي",
+            "وش أقرب مهمة",
+            "ايش أقرب مهمة عندي",
+            "وش مهامي القادمة",
+            "وش عندي الأيام الجاية",
+            "المهام القادمة",
+            "وش مواعيدي القادمة"
+          ]
+        },
+        {
+          "name": "GetHighPriorityTasksIntent",
+          "slots": [],
+          "samples": [
+            "وش أهم مهامي",
+            "ايش أهم مهامي",
+            "المهام المهمة",
+            "مهام الأولوية العالية",
+            "وش المهام العاجلة"
+          ]
+        },
+        {
+          "name": "GetTaskDetailsIntent",
+          "slots": [
+            {
+              "name": "taskTitle",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "اقرأ لي تفاصيل المهمة",
+            "اقرأ لي تفاصيل مهمة {taskTitle}",
+            "تفاصيل مهمة {taskTitle}",
+            "وش تفاصيل مهمة {taskTitle}",
+            "علمني تفاصيل {taskTitle}"
+          ]
+        },
+        {
+          "name": "CreateTaskIntent",
+          "slots": [
+            {
+              "name": "taskTitle",
+              "type": "AMAZON.SearchQuery"
+            },
+            {
+              "name": "priority",
+              "type": "PriorityType"
+            },
+            {
+              "name": "dueDate",
+              "type": "AMAZON.DATE"
+            },
+            {
+              "name": "dueTime",
+              "type": "AMAZON.TIME"
+            }
+          ],
+          "samples": [
+            "أضف مهمة بعنوان {taskTitle}",
+            "اضف مهمة {taskTitle}",
+            "أضف مهمة {taskTitle}",
+            "سجل مهمة بعنوان {taskTitle}",
+            "سجل لي مهمة {taskTitle}",
+            "أنشئ مهمة {taskTitle}",
+            "أضف مهمة {taskTitle} بتاريخ {dueDate}",
+            "أضف مهمة {taskTitle} بأولوية {priority}"
+          ]
+        },
+        {
+          "name": "CompleteTaskIntent",
+          "slots": [
+            {
+              "name": "taskTitle",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "خلصت مهمة {taskTitle}",
+            "أنهيت مهمة {taskTitle}",
+            "أنجزت مهمة {taskTitle}",
+            "أكمل مهمة {taskTitle}",
+            "كملت مهمة {taskTitle}",
+            "علّم مهمة {taskTitle} مكتملة"
+          ]
+        },
+        {
+          "name": "ReopenTaskIntent",
+          "slots": [
+            {
+              "name": "taskTitle",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "أعد فتح مهمة {taskTitle}",
+            "ارجع افتح مهمة {taskTitle}",
+            "افتح مهمة {taskTitle} مرة ثانية"
+          ]
+        },
+        {
+          "name": "UpdateTaskIntent",
+          "slots": [
+            {
+              "name": "taskTitle",
+              "type": "AMAZON.SearchQuery"
+            },
+            {
+              "name": "priority",
+              "type": "PriorityType"
+            },
+            {
+              "name": "dueDate",
+              "type": "AMAZON.DATE"
+            },
+            {
+              "name": "dueTime",
+              "type": "AMAZON.TIME"
+            }
+          ],
+          "samples": [
+            "عدل مهمة {taskTitle} بأولوية {priority}",
+            "غير أولوية مهمة {taskTitle} إلى {priority}",
+            "أجل مهمة {taskTitle} إلى {dueDate}",
+            "غير موعد مهمة {taskTitle} إلى {dueDate}"
+          ]
+        },
+        {
+          "name": "DeleteTaskIntent",
+          "slots": [
+            {
+              "name": "taskTitle",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "احذف مهمة {taskTitle}",
+            "امسح مهمة {taskTitle}",
+            "شيل مهمة {taskTitle}"
+          ]
+        },
+        {
+          "name": "SearchNotesIntent",
+          "slots": [
+            {
+              "name": "noteTitle",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "ابحث لي عن ملاحظة {noteTitle}",
+            "ابحث في الملاحظات عن {noteTitle}",
+            "دور لي على ملاحظة {noteTitle}",
+            "وين ملاحظة {noteTitle}"
+          ]
+        },
+        {
+          "name": "ReadNoteIntent",
+          "slots": [
+            {
+              "name": "noteTitle",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "اقرأ لي ملاحظة {noteTitle}",
+            "اقرأ ملاحظة {noteTitle}",
+            "وش مكتوب في ملاحظة {noteTitle}",
+            "افتح ملاحظة {noteTitle}"
+          ]
+        },
+        {
+          "name": "GetLatestNotesIntent",
+          "slots": [],
+          "samples": [
+            "وش آخر ملاحظاتي",
+            "أحدث ملاحظاتي",
+            "اعرض لي آخر الملاحظات",
+            "وش عندي ملاحظات"
+          ]
+        },
+        {
+          "name": "CreateNoteIntent",
+          "slots": [
+            {
+              "name": "noteTitle",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "أضف ملاحظة بعنوان {noteTitle}",
+            "اضف ملاحظة بعنوان {noteTitle}",
+            "سجل ملاحظة {noteTitle}",
+            "أضف ملاحظة {noteTitle}",
+            "اكتب ملاحظة {noteTitle}"
+          ]
+        },
+        {
+          "name": "DeleteNoteIntent",
+          "slots": [
+            {
+              "name": "noteTitle",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "احذف ملاحظة {noteTitle}",
+            "امسح ملاحظة {noteTitle}"
+          ]
+        },
+        {
+          "name": "GetTodayRemindersIntent",
+          "slots": [],
+          "samples": [
+            "وش تذكيراتي اليوم",
+            "ايش تذكيراتي اليوم",
+            "تذكيرات اليوم",
+            "وش عندي تذكيرات اليوم"
+          ]
+        },
+        {
+          "name": "GetUpcomingRemindersIntent",
+          "slots": [],
+          "samples": [
+            "وش تذكيراتي القادمة",
+            "التذكيرات القادمة",
+            "وش عندي تذكيرات"
+          ]
+        },
+        {
+          "name": "CreateReminderIntent",
+          "slots": [
+            {
+              "name": "reminderTitle",
+              "type": "AMAZON.SearchQuery"
+            },
+            {
+              "name": "reminderDate",
+              "type": "AMAZON.DATE"
+            },
+            {
+              "name": "reminderTime",
+              "type": "AMAZON.TIME"
+            }
+          ],
+          "samples": [
+            "ذكرني {reminderDate} الساعة {reminderTime} بـ {reminderTitle}",
+            "ذكرني {reminderDate} الساعة {reminderTime} {reminderTitle}",
+            "ذكرني الساعة {reminderTime} بـ {reminderTitle}",
+            "حط لي تذكير {reminderDate} الساعة {reminderTime} {reminderTitle}",
+            "أضف تذكير {reminderTitle} بتاريخ {reminderDate}"
+          ]
+        },
+        {
+          "name": "DeleteReminderIntent",
+          "slots": [
+            {
+              "name": "reminderTitle",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "احذف التذكير",
+            "الغِ التذكير",
+            "احذف تذكير {reminderTitle}",
+            "الغِ تذكير {reminderTitle}"
+          ]
+        },
+        {
+          "name": "GetDailySummaryIntent",
+          "slots": [],
+          "samples": [
+            "عطني ملخص يومي",
+            "اعطني ملخص يومي",
+            "ملخص اليوم",
+            "وش ملخص يومي",
+            "لخص لي يومي"
+          ]
+        },
+        {
+          "name": "GetWeeklySummaryIntent",
+          "slots": [],
+          "samples": [
+            "كم مهمة أنجزت هذا الأسبوع",
+            "كم مهمة خلصت هذا الأسبوع",
+            "ملخص الأسبوع",
+            "عطني ملخص الأسبوع",
+            "إنجازي هذا الأسبوع"
+          ]
+        },
+        {
+          "name": "AMAZON.YesIntent",
+          "samples": ["نعم", "أكيد", "ايوه", "ايه", "موافق", "تأكيد"]
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": ["لا", "إلغاء", "تراجع", "لا تلغي", "هونت"]
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": ["مساعدة", "ساعدني", "وش تقدر تسوي"]
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": ["إلغاء", "كنسل"]
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": ["توقف", "قف", "خلاص", "مع السلامة"]
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        }
+      ]
+    }
+  }
+}

@@ -13,6 +13,7 @@ import {
 } from '../common/Icons';
 import ReminderPicker from '../common/ReminderPicker';
 import { isParentTask, isSubtask, getSubtasksForParent } from '../../utils/taskHierarchy';
+import { getLocalDateKey } from '../../utils/dateUtils';
 
 const EMPTY_SUBTASK_DRAFT = {
   title: '',
@@ -119,7 +120,7 @@ export default function TaskModal() {
       setCategory('');
       setPriority('medium');
       setBucket('today');
-      setDueDate(new Date().toISOString().split('T')[0]);
+      setDueDate(getLocalDateKey(new Date()));
       setDueTime('18:00');
       setNotes('');
       setAssignee('');

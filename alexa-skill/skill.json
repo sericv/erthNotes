@@ -1,0 +1,51 @@
+{
+  "manifest": {
+    "publishingInformation": {
+      "locales": {
+        "ar-SA": {
+          "name": "SAIR Assistant",
+          "summary": "مساعد سير الصوتي لإدارة مهامك وملاحظاتك وتذكيراتك في تطبيق سير SAIR.",
+          "description": "اربط حسابك في سير (SAIR) واستخدم جهاز Echo لإدارة مهام اليوم والمتأخرة، قراءة الملاحظات والبحث فيها، إنشاء المهام والتذكيرات الصوتية، والحصول على ملخص إنجازك اليومي والأسبوعي باللغة العربية السعودية.",
+          "examplePhrases": [
+            "أليكسا، افتح مساعد سير",
+            "أليكسا، اسأل مساعد سير وش مهامي اليوم",
+            "أليكسا، اطلب من مساعد سير عطني ملخص يومي"
+          ],
+          "keywords": [
+            "سير",
+            "مهام",
+            "ملاحظات",
+            "تذكيرات",
+            "إنتاجية",
+            "SAIR"
+          ]
+        }
+      },
+      "isAvailableWorldwide": true,
+      "testingInstructions": "يتطلب ربط حساب سير (SAIR) عبر OAuth 2.0 ثم تجربة الأوامر الصوتية باللغة العربية (ar-SA).",
+      "category": "ORGANIZERS_AND_ASSISTANTS",
+      "distributionCountries": []
+    },
+    "apis": {
+      "custom": {
+        "endpoint": {
+          "uri": "https://athar-mcp-server.2falilh2.workers.dev/api/alexa",
+          "sslCertificateType": "Wildcard"
+        }
+      }
+    },
+    "manifestVersion": "1.0",
+    "permissions": [
+      {
+        "name": "alexa::alerts:reminders:skill:readwrite"
+      }
+    ],
+    "privacyAndCompliance": {
+      "allowsPurchases": false,
+      "usesPersonalInfo": true,
+      "isChildDirected": false,
+      "isExportCompliant": true,
+      "containsAds": false
+    }
+  }
+}

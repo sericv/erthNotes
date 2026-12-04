@@ -1,0 +1,18 @@
+{
+  "accountLinkingRequest": {
+    "type": "AUTH_CODE",
+    "authorizationUrl": "https://athar-mcp-server.2falilh2.workers.dev/oauth/authorize",
+    "webAppConsentAlternativeUrl": "https://<YOUR-SAIR-VERCEL-DOMAIN>/oauth/alexa",
+    "accessTokenUrl": "https://athar-mcp-server.2falilh2.workers.dev/oauth/token",
+    "clientId": "alexa-sair-skill",
+    "accessTokenScheme": "HTTP_BASIC",
+    "scopes": [
+      "tasks",
+      "notes",
+      "reminders",
+      "insights"
+    ],
+    "defaultTokenExpirationInSeconds": 3600,
+    "skipOnEnablement": false
+  }
+}
